@@ -2632,6 +2632,7 @@
             });
             headers['Content-Type'] = 'application/json';
             headers['Prefer'] = 'return=minimal';
+            url = MESSAGES_API;
             opts = { method: 'POST', headers: headers, body: JSON.stringify(rows), keepalive: !!keepalive };
         } else {
             throw new Error('未知接口：' + path);
