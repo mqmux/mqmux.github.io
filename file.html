@@ -262,7 +262,7 @@
       $('fileInput').value = '';
       $('picked').textContent = '';
       uploadBtn.disabled = true;
-      loadList();
+      loadList(name, 4);
     } catch (e) {
       setStatus(String(e.message || e), 'err');
       uploadBtn.disabled = false;
@@ -307,7 +307,7 @@
   $('copyUrl').addEventListener('click', function () { copyText($('urlBox').value, this); });
   $('copyMd').addEventListener('click', function () { copyText('![](' + $('urlBox').value + ')', this); });
 
-  async function loadList() {
+  async function loadList(expectName, tries) {
     var box = $('files');
     var empty = $('empty');
     box.textContent = '';
@@ -326,6 +326,14 @@
       var list = JSON.parse(text);
       if (!Array.isArray(list)) list = [];
       list = list.filter(function (f) { return f && f.name; });
+      // 刚上传完时列表索引偶尔还没刷新，短暂重试几次，避免新图暂不出现。
+      if (typeof expectName === 'string' && expectName && tries > 0 &&
+          !list.some(function (f) { return f.name === expectName; })) {
+        empty.hidden = false;
+        empty.textContent = '已上传，正在刷新列表…';
+        await new Promise(function (resolve) { setTimeout(resolve, 700); });
+        return loadList(expectName, tries - 1);
+      }
       empty.hidden = list.length > 0;
       if (!list.length) {
         empty.textContent = '还没有图片。上传第一张试试。';
