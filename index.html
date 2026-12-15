@@ -1126,10 +1126,6 @@
                 <span class="rng-val" id="docWidthVal">840px</span>
             </div>
             <div class="fld">
-                <label for="endpoint">MemOS 接口</label><input id="endpoint" type="url" placeholder="https://…/api/openmem/v1"></div><div class="fld"><label for="apiKey">Key</label>
-                <input type="password" id="apiKey" placeholder="Token">
-            </div>
-            <div class="fld">
                 <label for="bookId">笔记本</label>
                 <input type="text" id="bookId" placeholder="conversation_id">
             </div>
@@ -2409,7 +2405,6 @@
         try {
             localStorage.setItem('memos_sidew', String(sideWidth));
             localStorage.setItem('memos_docw', String(docWidth));
-            localStorage.setItem('note_endpoint', $('endpoint').value.trim()); localStorage.setItem('memos_key', $('apiKey').value);
             // 链接参数指定的身份不落盘：发出去的链接不该改写本机的默认值
             if (!urlIdent('n')) localStorage.setItem('memos_book', $('bookId').value);
             if (!urlIdent('u')) localStorage.setItem('memos_user', $('userId').value);
@@ -2440,10 +2435,6 @@
 
     function loadSettings() {
         var iconChoice='default';try{iconChoice=localStorage.getItem('memos_favicon')||'default';}catch(_){}applyFavicon(iconChoice);
-        var k = localStorage.getItem('memos_key');
-        $('apiKey').value = k || '';
-        $('endpoint').value = localStorage.getItem('note_endpoint') || '';
-        // 身份：链接参数 > 本地设置 > 内置默认（?n=/ ?u= 只在本次打开生效）
         $('bookId').value = urlIdent('n') || localStorage.getItem('memos_book') || 'note';
         $('userId').value = urlIdent('u') || localStorage.getItem('memos_user') || 'user';
         markUrlIdents();
@@ -2472,7 +2463,6 @@
     // 笔记内容存在服务器上，不受影响；清完直接重新载入，回到刚打开时的默认状态。
     function resetSettings() {
         if (!window.confirm('重置会清空本页使用的本地设置：\n\n' +
-            '· 接口地址和 API Key\n' +
             '· 笔记本 / 用户\n' +
             '· 历史条数、目录展开状态\n' +
             '· 纸张宽度、侧栏宽度\n' +
@@ -2612,26 +2602,50 @@
     }
 
     /* ================= API ================= */
+    // Supabase 项目（mqmux.github.io 笔记）：数据表 public.messages
+    // 对应旧接口：POST /get/message → GET 查询；POST /add/message → INSERT
+    var SUPABASE_URL = 'https://ozxwicvztlodsyddhcdz.supabase.co';
+    var SUPABASE_KEY = 'sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS';
+    var MESSAGES_API = SUPABASE_URL + '/rest/v1/messages';
 
-
-    async function callApi(path, body, keepalive, keyOverride) {
-        var key = (keyOverride || $('apiKey').value).trim();
-        if (!key) throw new Error('缺少 API Key');
-        var API = $('endpoint').value.trim().replace(/\/+$/, '');
-        if (!API.startsWith('https://')) throw new Error('请设置 HTTPS 接口地址');
-        var res = await fetch(API + path, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Token ' + key },
-            body: JSON.stringify(body),
-            keepalive: !!keepalive
-        });
+    async function callApi(path, body, keepalive) {
+        var headers = { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY };
+        var url, opts;
+        if (path === '/get/message') {
+            url = MESSAGES_API +
+                '?select=role,content,create_time' +
+                '&user_id=eq.' + encodeURIComponent(body.user_id) +
+                '&conversation_id=eq.' + encodeURIComponent(body.conversation_id) +
+                '&role=eq.user' +
+                '&order=create_time.desc' +
+                '&limit=' + Math.max(1, Math.min(MAX_MESSAGES, Number(body.message_limit_number) || 1));
+            opts = { method: 'GET', headers: headers, keepalive: !!keepalive };
+        } else if (path === '/add/message') {
+            var rows = (body.messages || []).map(function (m) {
+                return {
+                    user_id: body.user_id,
+                    conversation_id: body.conversation_id,
+                    role: m.role || 'user',
+                    content: m.content == null ? '' : String(m.content),
+                    create_time: Date.now()
+                };
+            });
+            headers['Content-Type'] = 'application/json';
+            headers['Prefer'] = 'return=minimal';
+            opts = { method: 'POST', headers: headers, body: JSON.stringify(rows), keepalive: !!keepalive };
+        } else {
+            throw new Error('未知接口：' + path);
+        }
+        var res = await fetch(url, opts);
         if (!res.ok) {
-            if (res.status === 401) throw new Error('鉴权失败，请检查 Key');
+            if (res.status === 401 || res.status === 403) throw new Error('鉴权失败，请检查 Key');
             throw new Error('HTTP ' + res.status);
         }
-        var json = await res.json();
-        if (json.code !== 0) throw new Error(json.message || ('接口返回 code ' + json.code));
-        return json.data || {};
+        if (path === '/add/message') return {};
+        var list = await res.json();
+        return { message_detail_list: (list || []).map(function (m) {
+            return { role: m.role, content: m.content, create_time: m.create_time };
+        }) };
     }
 
     function book() {
@@ -2640,15 +2654,14 @@
 
     function notebookContext() {
         var b = book();
-        return { revision: notebookRevision, user_id: b.user_id, conversation_id: b.conversation_id,
-            key: $('apiKey').value.trim() };
+        return { revision: notebookRevision, user_id: b.user_id, conversation_id: b.conversation_id };
     }
 
     function notebookMatches(context) {
         if (!context) return false;
         var current = notebookContext();
         return context.revision === current.revision && context.user_id === current.user_id &&
-            context.conversation_id === current.conversation_id && context.key === current.key;
+            context.conversation_id === current.conversation_id;
     }
 
     function notebookReady() { return notebookMatches(activeNotebook); }
@@ -2677,7 +2690,7 @@
         notes = list
             .filter(function (m) { return m && m.role === 'user'; })
             .map(function (m) {
-                return { t: m.create_time, text: decodeNl(unquote(m.content == null ? '' : String(m.content))) };
+                return { t: m.create_time, text: decodeNl(m.content == null ? '' : String(m.content)) };
             });
         // 不依赖接口返回数组的顺序；按消息时间升序，保证新写入的空白标记是最新状态。
         notes.sort(function (a, b) {
@@ -6473,7 +6486,7 @@
         });
 
         // 连接相关设置：改动后重新拉取
-        ['endpoint', 'apiKey', 'bookId', 'userId'].forEach(function (id) {
+        ['bookId', 'userId'].forEach(function (id) {
             $(id).addEventListener('change', function () {
                 saveSettings();
                 notebookRevision++;
@@ -6559,11 +6572,6 @@
         bind();
         bindAudioPlayers();
         syncEditorModeUI();
-        if (!$('endpoint').value || !$('apiKey').value) {
-            setStatus('请先设置接口地址和 Key');
-            $('settingsBtn').click();
-            return;
-        }
         setStatus('读取中…');
         refresh(true);
         // 访问上报独立走：不占用 busy 锁、失败静默，绝不干扰笔记本身的读写
