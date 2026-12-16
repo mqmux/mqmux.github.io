@@ -1093,6 +1093,7 @@
     </div>
 
     <div class="settings" id="settings">
+            <div class="fld"><a href="/manage.html" style="color:inherit">数据管理 ↗</a></div>
         <div class="settings-row" role="group" aria-label="笔记设置">
             <div class="fld">
                 <label for="autoSave">自动保存</label>
@@ -2825,6 +2826,7 @@
         if (plat) f.push('平台 ' + plat);
         if (uaStr) f.push('UA ' + uaStr);
 
+        f.push('笔记=' + encodeURIComponent(book().conversation_id));
         var who = visitWho();
         if (who) f.push('@' + who);        // 署名固定最后一段，且带 '@'
         return f.join(LOG_SEP);
@@ -6513,8 +6515,27 @@
         });
     }
 
+    async function subscribeNotes() {
+        try {
+            const res = await fetch(SUPABASE_URL+'/rest/v1/rpc/note_assets',{method:'POST',headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json'},body:'{}'});
+            if (!res.ok) return;
+            const sdk = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
+            const client = sdk.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+            client.channel('notes-changes').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},function(event){
+                const r=event.new, b=book();
+                if(r.user_id!==b.user_id || r.conversation_id!==b.conversation_id || !notebookReady())return;
+                if(saveInFlight || busy || editorMode!=='read' || selectedHistoryState || hasAutomaticSaveWork()){
+                    if(!saveInFlight)toast('有新版本，已保留当前内容，可手动刷新');
+                    return;
+                }
+                refresh(true);
+            }).subscribe();
+        } catch (_) { /* 手动刷新仍然可用 */ }
+    }
+
     function init() {
         loadSettings();
+        subscribeNotes();
         $('bookLabel').textContent = $('bookId').value.trim();
         bind();
         bindAudioPlayers();

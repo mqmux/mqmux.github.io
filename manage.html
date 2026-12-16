@@ -1,0 +1,1624 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>管理 · Note</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101113;
+      color: #e8eaed;
+      font: 14px/1.65 system-ui;
+      color-scheme: dark;
+      display: grid;
+      grid-template-columns: 202px minmax(0, 1fr);
+    }
+    aside {
+      padding: 26px 16px;
+      background: #151619;
+      border-right: 1px solid #292b30;
+      height: 100dvh;
+      position: sticky;
+      top: 0;
+    }
+    a {
+      color: #a7cdbd;
+      text-decoration: none;
+    }
+    aside a {
+      display: block;
+      font-size: 18px;
+      font-weight: 650;
+      margin: 0 12px 36px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: #212328;
+      border: 1px solid #35373c;
+      padding: 7px 12px;
+      border-radius: 9px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover,
+    .on {
+      background: #283832;
+      color: #b9f3d7;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: wait;
+    }
+    nav button {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: none;
+      margin: 5px 0;
+      padding: 10px 13px;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+    }
+    main {
+      width: min(1130px, 100%);
+      padding: 36px 4vw;
+      margin: auto;
+      margin-top: 0;
+    }
+    header,
+    .row,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      margin-bottom: 22px;
+    }
+    h1 {
+      font-size: 24px;
+      margin: 0 auto 0 0;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 27px 0 12px;
+    }
+    small,
+    p,
+    summary {
+      color: #9da3ab;
+    }
+    small {
+      font-size: 13px;
+    }
+    p {
+      margin: 6px 0;
+    }
+    summary {
+      cursor: pointer;
+    }
+    .primary {
+      background: #ace5ca;
+      color: #10251d;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .danger {
+      color: #ffaba4;
+    }
+    .cards,
+    .tiles {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    }
+    .tiles {
+      grid-template-columns: repeat(auto-fill, minmax(min(233px, 100%), 1fr));
+    }
+    article,
+    dialog {
+      background: #191b1f;
+      border: 1px solid #303239;
+      border-radius: 15px;
+      padding: 17px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    article strong {
+      display: block;
+      font-size: 23px;
+      margin: 8px 0;
+    }
+    progress {
+      display: block;
+      width: 100%;
+      height: 7px;
+      accent-color: #91d7b7;
+      margin: 10px 0;
+    }
+    .row {
+      padding: 14px 0;
+      border-bottom: 1px solid #292c30;
+    }
+    .grow {
+      flex: 1 1 160px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .actions {
+      margin: 10px 0;
+    }
+    .row button,
+    .tiles button {
+      padding: 5px 9px;
+      font-size: 13px;
+    }
+    .drop {
+      display: block;
+      border: 1px dashed #4a635a;
+      border-radius: 14px;
+      text-align: center;
+      padding: 21px 8px;
+      color: #addbc8;
+      cursor: pointer;
+      background: #17211f;
+    }
+    .tiles .row {
+      background: #191b1f;
+      padding: 13px;
+      border-radius: 14px;
+      align-content: start;
+    }
+    .thumb {
+      height: 144px;
+      width: 100%;
+      object-fit: contain;
+      background: #111315;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    dialog {
+      width: min(850px, 95vw);
+      max-height: 90dvh;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #000b;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 13px/1.75 monospace;
+    }
+    dialog img,
+    video,
+    audio,
+    iframe {
+      width: 100%;
+      max-height: 65vh;
+      object-fit: contain;
+    }
+    iframe {
+      height: 65vh;
+      border: 0;
+    }
+    #tip {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 15px;
+      background: #363c40;
+      border-radius: 12px;
+      z-index: 5;
+      max-width: 90vw;
+      overflow-wrap: anywhere;
+    }
+    #tip:empty {
+      display: none;
+    }
+    .bars {
+      height: 104px;
+      display: flex;
+      gap: 5px;
+      align-items: end;
+    }
+    .bars i {
+      background: #8ed1b2;
+      flex: 1;
+      border-radius: 3px;
+    }
+    ins,
+    del {
+      display: block;
+      text-decoration: none;
+    }
+    ins {
+      background: #18392c;
+    }
+    del {
+      background: #492827;
+    }
+    input[type="checkbox"] {
+      accent-color: #8ed1b2;
+    }
+    input[type="search"] {
+      flex: 1 1 165px;
+    }
+    @media (max-width: 760px) {
+      body {
+        display: block;
+      }
+      aside {
+        height: auto;
+        padding: 8px;
+        z-index: 2;
+        border-bottom: 1px solid #303239;
+      }
+      aside a {
+        font-size: 14px;
+        margin: 3px 7px;
+      }
+      nav {
+        display: flex;
+        overflow: auto;
+      }
+      nav button {
+        margin: 0;
+        padding: 8px;
+        gap: 5px;
+        width: auto;
+      }
+      main {
+        padding: 20px 14px;
+      }
+      h1 {
+        font-size: 21px;
+      }
+      .cards {
+        grid-template-columns: 1fr 1fr;
+      }
+      .cards article {
+        padding: 11px;
+      }
+      .cards strong {
+        font-size: 17px;
+      }
+    }
+  </style>
+  <aside>
+    <a href="/">←　Note</a>
+    <nav id="nav"></nav>
+  </aside>
+  <main>
+    <header>
+      <h1 id="heading"></h1>
+      <button id="refresh">刷新</button
+      ><button class="primary" id="upload">＋ 上传文件</button>
+    </header>
+    <div id="queue"></div>
+    <div id="view"></div>
+  </main>
+  <input hidden type="file" multiple id="picker" />
+  <dialog id="pop">
+    <header>
+      <h1 id="caption"></h1>
+      <button onclick="this.closest('dialog').close()">关闭</button>
+    </header>
+    <div id="body"></div>
+  </dialog>
+  <div id="tip" role="status"></div>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id),
+      V = $("view"),
+      B = $("body"),
+      tag = "\u001eMarkdown/2\n",
+      NL = "\u2028",
+      TB = "\u2003",
+      SP = "\u2002";
+    var SUPABASE_URL = "https://ozxwicvztlodsyddhcdz.supabase.co";
+    var SUPABASE_KEY = "sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS";
+    var BUCKET = "files";
+    var MAX_EDGE = 1600;
+    var MAX_BYTES = 50 * 1024 * 1024;
+    var ALLOWED = [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/svg+xml",
+    ];
+    function extOf(type) {
+      return (
+        {
+          "image/png": "png",
+          "image/jpeg": "jpg",
+          "image/webp": "webp",
+          "image/gif": "gif",
+          "image/svg+xml": "svg",
+        }[type] || ""
+      );
+    }
+
+    function extFromName(name) {
+      var m = /\.([A-Za-z0-9]{1,10})$/.exec(String(name || ""));
+      return m ? m[1].toLowerCase() : "bin";
+    }
+
+    function isImageType(type) {
+      return /^image\//.test(String(type || ""));
+    }
+
+    function safeBase(name) {
+      return (
+        String(name || "image")
+          .replace(/\.[^.]+$/, "")
+          .replace(/[^A-Za-z0-9_-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40) || "image"
+      );
+    }
+
+    function newName(originalName, ext) {
+      var d = new Date();
+      var p = function (n) {
+        return (n < 10 ? "0" : "") + n;
+      };
+      var stamp =
+        d.getFullYear() +
+        p(d.getMonth() + 1) +
+        p(d.getDate()) +
+        "-" +
+        p(d.getHours()) +
+        p(d.getMinutes()) +
+        p(d.getSeconds());
+      var rand = Math.random().toString(36).slice(2, 8);
+      return safeBase(originalName) + "-" + stamp + "-" + rand + "." + ext;
+    }
+
+    // 位图在浏览器端压缩，降低 Storage 占用和后续访问流量；GIF/SVG 与其他任意文件原样上传。
+    function prepareBlob(file) {
+      return new Promise(function (resolve, reject) {
+        if (ALLOWED.indexOf(file.type) < 0) {
+          if (file.size > MAX_BYTES)
+            return reject(new Error("文件超过 50MB 上限"));
+          return resolve({
+            blob: file,
+            ext: extFromName(file.name),
+            image: false,
+          });
+        }
+        if (file.type === "image/gif" || file.type === "image/svg+xml") {
+          if (file.size > MAX_BYTES)
+            return reject(new Error("文件超过 50MB 上限"));
+          return resolve({ blob: file, ext: extOf(file.type), image: true });
+        }
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(url);
+          var w = img.naturalWidth || img.width,
+            h = img.naturalHeight || img.height;
+          if (!w || !h) return reject(new Error("无法读取图片尺寸"));
+          var scale = Math.min(1, MAX_EDGE / Math.max(w, h));
+          var tw = Math.max(1, Math.round(w * scale)),
+            th = Math.max(1, Math.round(h * scale));
+          var canvas = document.createElement("canvas");
+          canvas.width = tw;
+          canvas.height = th;
+          var ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, tw, th);
+          canvas.toBlob(
+            function (blob) {
+              if (!blob) return reject(new Error("图片压缩失败"));
+              if (blob.size > MAX_BYTES)
+                return reject(new Error("压缩后仍超过 50MB 上限"));
+              resolve({
+                blob: blob,
+                ext: blob.type === "image/webp" ? "webp" : "png",
+                image: true,
+              });
+            },
+            "image/webp",
+            0.85,
+          );
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          reject(new Error("图片无法解码"));
+        };
+        img.src = url;
+      });
+    }
+
+    function apiHeaders(extra) {
+      var h = { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY };
+      if (extra)
+        for (var k in extra)
+          if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
+      return h;
+    }
+
+    function fmtSize(n) {
+      if (n == null || isNaN(n)) return "—";
+      n = Number(n);
+      if (n < 1024) return n + " B";
+      if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+      if (n < 1073741824) return (n / 1048576).toFixed(2) + " MB";
+      return (n / 1073741824).toFixed(2) + " GB";
+    }
+
+    function pad2(n) {
+      return (n < 10 ? "0" : "") + n;
+    }
+
+    function fmtTime(v) {
+      if (v == null || v === "") return "—";
+      var d = typeof v === "number" ? new Date(v) : new Date(String(v));
+      if (isNaN(d.getTime())) return String(v);
+      return (
+        d.getFullYear() +
+        "-" +
+        pad2(d.getMonth() + 1) +
+        "-" +
+        pad2(d.getDate()) +
+        " " +
+        pad2(d.getHours()) +
+        ":" +
+        pad2(d.getMinutes()) +
+        ":" +
+        pad2(d.getSeconds())
+      );
+    }
+
+    function fmtClock(d) {
+      return (
+        pad2(d.getHours()) +
+        ":" +
+        pad2(d.getMinutes()) +
+        ":" +
+        pad2(d.getSeconds())
+      );
+    }
+
+    function utf8Bytes(s) {
+      try {
+        return new TextEncoder().encode(String(s == null ? "" : s)).length;
+      } catch (e) {
+        return unescape(encodeURIComponent(String(s == null ? "" : s))).length;
+      }
+    }
+
+    function decodeNl(s) {
+      var tag = "\u001eMarkdown/2\n";
+      if (typeof s === "string" && s.startsWith(tag))
+        return s.slice(tag.length);
+      return String(s == null ? "" : s)
+        .split(NL)
+        .join("\n")
+        .split(TB)
+        .join("\t")
+        .split(SP)
+        .join(" ")
+        .split("&amp;lt;br&amp;gt;")
+        .join("<br>");
+    }
+
+    const tabs = {
+      home: ["概览", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"],
+      notes: ["笔记", "M5 3h14v18H5z M8 8h8M8 12h8M8 16h5"],
+      files: ["文件", "M2 6h8l2 2h10v12H2z"],
+      logs: ["日志", "M3 3v18h19M8 16V9m5 7V4m5 12v-5"],
+      trash: ["回收站", "M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4 0v-7"],
+      settings: ["设置", "M3 7h6m4 0h8M3 17h11m4 0h3M9 5h4v4H9zM14 15h4v4h-4z"],
+    };
+    let key = sessionStorage.look_admin_key || "",
+      tab,
+      stats,
+      files = [],
+      books = [],
+      meta = {},
+      extended = false,
+      seq = 0,
+      toastTimer,
+      folder = "",
+      grid = localStorage.grid === "1",
+      busy = false;
+    const storage = "/storage/v1/object/",
+      rest = "/rest/v1/",
+      path = (s) => s.split("/").map(encodeURIComponent).join("/"),
+      url = (f) => SUPABASE_URL + storage + "public/files/" + path(f.name),
+      link = (b) =>
+        location.origin +
+        "/?u=" +
+        encodeURIComponent(b.user_id) +
+        "&n=" +
+        encodeURIComponent(b.conversation_id),
+      title = (f) => meta[f.name]?.label || displayName(f.name),
+      day = (t) => new Date(t).toLocaleDateString("sv-SE"),
+      size = (f) => Number(f.metadata?.size || 0);
+    function displayName(n) {
+      if (!/^[0-9a-f]{64}-/.test(n)) return n;
+      try {
+        return decodeURIComponent(
+          n.slice(65).replace(/_([A-F0-9]{2})/g, "%$1"),
+        );
+      } catch {
+        return n.slice(65);
+      }
+    }
+    function el(p, t, x = "", c = "") {
+      let n = document.createElement(t);
+      n.className = c;
+      n.textContent = x;
+      p.append(n);
+      return n;
+    }
+    function box(p, c = "actions") {
+      return el(p, "div", "", c);
+    }
+    function notice(x) {
+      let t = $("pop").open ? $("caption") : $("tip");
+      t.textContent = x;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => ($("tip").textContent = ""), 4500);
+    }
+    async function run(fn, n) {
+      if (n) n.disabled = true;
+      try {
+        await fn();
+      } catch (e) {
+        notice(e.message);
+      } finally {
+        if (n) n.disabled = false;
+      }
+    }
+    function btn(p, t, fn, c) {
+      let n = el(p, "button", t, c);
+      n.onclick = () => run(fn, n);
+      return n;
+    }
+    function row(p, t, sub) {
+      let r = box(p, "row"),
+        d = box(r, "grow");
+      el(d, "b", t);
+      el(d, "div");
+      el(d, "small", sub);
+      return r;
+    }
+    function modal(t) {
+      $("caption").textContent = t;
+      B.replaceChildren();
+      $("pop").showModal();
+    }
+    $("pop").onclose = () => B.replaceChildren();
+    function save(name, data, type = "text/plain") {
+      let a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        data instanceof Blob ? data : new Blob([data], { type }),
+      );
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    async function copy(s) {
+      await navigator.clipboard.writeText(s);
+      notice("已复制");
+    }
+    async function api(
+      route,
+      body,
+      method = body ? "POST" : "GET",
+      admin = false,
+    ) {
+      if (admin && !key) throw Error("请先在设置中填写管理口令");
+      const r = await fetch(SUPABASE_URL + route, {
+        method,
+        headers: apiHeaders({
+          "Content-Type": "application/json",
+          ...(admin ? { "x-admin-key": key } : {}),
+        }),
+        body: body ? JSON.stringify(body) : undefined,
+        cache: "no-store",
+      });
+      const raw = await r.text();
+      if (!r.ok) throw Error("请求失败 " + r.status + " " + raw.slice(0, 140));
+      return raw ? JSON.parse(raw) : null;
+    }
+    async function list(prefix = "") {
+      let out = [];
+      for (let offset = 0; ; offset += 100) {
+        const rows = await api(storage + "list/files", {
+          prefix,
+          limit: 100,
+          offset,
+          sortBy: { column: "name", order: "asc" },
+        });
+        for (const f of rows) {
+          const name = prefix ? prefix + "/" + f.name : f.name;
+          if (f.id == null && f.metadata == null)
+            out.push(...(await list(name)));
+          else if (!f.is_delete_marker) out.push({ ...f, name });
+        }
+        if (rows.length < 100) return out;
+      }
+    }
+    function messages(b, cursor = "", limit = 100) {
+      return api(
+        rest +
+          "messages?select=id,user_id,conversation_id,content,create_time,created_at&order=id.desc&limit=" +
+          limit +
+          (cursor ? "&id=lt." + cursor : "") +
+          (b
+            ? "&user_id=eq." +
+              encodeURIComponent(b.user_id) +
+              "&conversation_id=eq." +
+              encodeURIComponent(b.conversation_id)
+            : ""),
+      );
+    }
+    async function all(b) {
+      let rows = [],
+        page;
+      do {
+        page = await messages(b, rows.at(-1)?.id);
+        rows.push(...page);
+      } while (page.length === 100);
+      return rows;
+    }
+    const logBook = { user_id: "__log", conversation_id: "__access" },
+      isLog = (b) => b.user_id === "__log" && b.conversation_id === "__access";
+    async function reload() {
+      const id = ++seq;
+      V.textContent = "正在读取…";
+      const [st, fs, m] = await Promise.all([
+        api(rest + "rpc/look_stats", {}).catch(() => null),
+        list(),
+        api(rest + "rpc/note_assets", {}).catch((e) => {
+          if (e.message.includes("404")) return null;
+          throw e;
+        }),
+      ]);
+      if (id !== seq) return;
+      stats = st;
+      files = fs.sort(
+        (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+      );
+      extended = m !== null;
+      meta = Object.assign(Object.create(null), m || {});
+      if (!stats) {
+        const channels = new Map();
+        for (const r of await all()) {
+          const k = link(r);
+          if (!channels.has(k)) channels.set(k, { ...r, rows: 0, bytes: 0 });
+          const c = channels.get(k);
+          c.rows++;
+          c.bytes += utf8Bytes(r.content);
+        }
+        stats = {
+          notes_channels: [...channels.values()],
+          storage_bytes: fs.reduce((v, f) => v + size(f), 0),
+        };
+      }
+      books = (stats.notes_channels || []).filter((b) => !isLog(b));
+      await render();
+    }
+    function go(t) {
+      if (location.hash === "#" + t) run(render);
+      else location.hash = t;
+    }
+    for (const [k, [t, d]] of Object.entries(tabs)) {
+      const n = btn($("nav"), t, () => go(k));
+      n.id = "tab-" + k;
+      n.insertAdjacentHTML(
+        "afterbegin",
+        '<svg viewBox="0 0 24 24"><path d="' + d + '"/></svg>',
+      );
+    }
+    function search(p, fn) {
+      const s = el(p, "input");
+      s.type = "search";
+      s.placeholder = "搜索";
+      s.oninput = () => fn(s.value.trim().toLowerCase());
+      return s;
+    }
+    async function render() {
+      if (!stats) return;
+      tab = Object.hasOwn(tabs, location.hash.slice(1))
+        ? location.hash.slice(1)
+        : "home";
+      $("heading").textContent = tabs[tab][0];
+      for (const k in tabs) $("tab-" + k).classList.toggle("on", tab === k);
+      V.replaceChildren();
+      const p = box(V, "panel");
+      if (tab === "home") await overview(p);
+      if (tab === "files") fileView(p);
+      if (tab === "notes") noteView(p);
+      if (tab === "logs") await logs(p);
+      if (tab === "settings") settings(p);
+      if (tab === "trash") await trash(p);
+    }
+    function card(p, t, v, sub, ratio) {
+      const a = el(p, "article");
+      el(a, "small", t);
+      el(a, "strong", v);
+      if (ratio != null) {
+        const bar = el(a, "progress");
+        bar.value = Math.min(1, ratio);
+        if (ratio > 0.8) el(a, "b", "容量已超过 80%", "danger");
+      }
+      el(a, "small", sub);
+    }
+    async function overview(p) {
+      const c = box(p, "cards");
+      card(
+        c,
+        "数据库",
+        fmtSize(stats.db_bytes),
+        "参考上限 500 MB",
+        stats.db_bytes / 524288000,
+      );
+      card(
+        c,
+        "文件存储",
+        fmtSize(stats.storage_bytes),
+        files.length + " 个文件 · 1 GB",
+        stats.storage_bytes / 1073741824,
+      );
+      card(
+        c,
+        "笔记本",
+        books.length,
+        books.reduce((n, b) => n + b.rows, 0) + " 个版本",
+      );
+      const recent = await messages(null);
+      card(
+        c,
+        "访问记录",
+        (stats.notes_channels || []).find(isLog)?.rows || 0,
+        "数据库记录数，含旧快照",
+      );
+      el(p, "h2", "最近上传");
+      for (const f of files.filter((f) => !meta[f.name]?.trashed).slice(0, 4))
+        btn(
+          row(p, title(f), fmtSize(size(f)) + " · " + fmtTime(f.created_at)),
+          "预览",
+          () => preview(f),
+        );
+      el(p, "h2", "最近编辑");
+      const seen = new Set();
+      for (const r of recent) {
+        if (isLog(r) || seen.has(link(r))) continue;
+        seen.add(link(r));
+        btn(
+          row(p, r.conversation_id, fmtTime(r.created_at)),
+          "打开",
+          () => (location.href = link(r)),
+        );
+        if (seen.size === 5) break;
+      }
+      el(p, "h2", "访问趋势");
+      const tools = box(p),
+        chart = box(p, "bars"),
+        caption = el(p, "small");
+      async function show(n) {
+        const lines = logLines(await all(logBook));
+        chart.replaceChildren();
+        const days = Array.from({ length: n }, (_, i) => {
+            let d = new Date();
+            d.setDate(d.getDate() + i - n + 1);
+            return day(d);
+          }),
+          counts = days.map((d) => lines.filter((l) => l.startsWith(d)).length);
+        counts.forEach((v, i) => {
+          let bar = el(chart, "i");
+          bar.style.height = 2 + (98 * v) / Math.max(1, ...counts) + "%";
+          bar.title = days[i] + " · " + v;
+        });
+        caption.textContent =
+          days[0] +
+          " 至今 " +
+          counts.reduce((a, b) => a + b, 0) +
+          " 次 · 今天 " +
+          counts.at(-1) +
+          " 次 · 累计 " +
+          lines.length +
+          " 次";
+      }
+      for (const n of [7, 30]) btn(tools, n + " 天", () => show(n));
+      await show(7);
+    }
+    const active = () => files.filter((f) => !meta[f.name]?.trashed);
+    async function blob(f) {
+      const r = await fetch(url(f));
+      if (!r.ok) throw Error("读取失败 " + r.status);
+      return r.blob();
+    }
+    async function digest(b) {
+      return Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest("SHA-256", await b.arrayBuffer()),
+        ),
+        (v) => v.toString(16).padStart(2, "0"),
+      ).join("");
+    }
+    async function asset(f, label, dir, trashed = false) {
+      if (!extended) throw Error("请先启用管理扩展");
+      await api(
+        rest + "rpc/note_asset_set",
+        { p: f.name, l: label, d: dir, t: trashed },
+        "POST",
+        true,
+      );
+    }
+    async function removeFile(f) {
+      await api(storage + "files/" + path(f.name), undefined, "DELETE", true);
+    }
+    async function archive(arr) {
+      if (
+        !arr.length ||
+        !confirm(
+          (extended ? "移入回收站，直链仍然有效" : "永久删除，相关直链将失效") +
+            " · " +
+            arr.length +
+            " 个文件？",
+        )
+      )
+        return;
+      try {
+        for (const f of arr)
+          if (extended)
+            await asset(f, title(f), meta[f.name]?.folder || "", true);
+          else await removeFile(f);
+      } finally {
+        await reload();
+      }
+    }
+    async function references(arr) {
+      const rows = await all();
+      modal("笔记引用 · 含历史版本");
+      for (const f of arr) {
+        const refs = new Map();
+        for (const r of rows)
+          if (!isLog(r) && r.content.includes(url(f)))
+            refs.set(link(r), r.conversation_id);
+        const a = row(B, title(f), refs.size + " 个笔记本");
+        for (const [k, n] of refs) btn(a, n, () => (location.href = k));
+      }
+    }
+    function copies(p, f) {
+      const name = title(f),
+        u = url(f),
+        md = "[" + name.replace(/[\[\]]/g, "\\$&") + "](" + u + ")";
+      const a = document.createElement("a");
+      a.href = u;
+      a.textContent = name;
+      for (const [t, s] of Object.entries({
+        复制直链: u,
+        Markdown: (isPic(f) ? "!" : "") + md,
+        HTML: isPic(f) ? '<img src="' + u + '">' : a.outerHTML,
+        音乐链接: md + "{audio}",
+      }))
+        btn(p, t, () => copy(s));
+    }
+    const isPic = (f) => /\.(png|webp|jpe?g|gif|avif|svg)$/i.test(f.name);
+    async function preview(f) {
+      modal(title(f));
+      const a = box(B);
+      copies(a, f);
+      btn(a, "下载", async () => save(title(f), await blob(f)));
+      const u = url(f),
+        ext = f.name.split(".").pop().toLowerCase();
+      if (isPic(f)) el(B, "img").src = u;
+      else if (/^(mp4|webm|mov|m4v|mp3|ogg|flac|wav|m4a)$/.test(ext)) {
+        let media = el(B, /^(mp4|webm|mov|m4v)$/.test(ext) ? "video" : "audio");
+        media.controls = true;
+        media.src = u;
+      } else if (ext === "pdf") el(B, "iframe").src = u;
+      else if (
+        size(f) <= 2097152 &&
+        /^(txt|md|html|css|py|js|sql|csv|json|xml|log|ts|go|java|yml)$/.test(
+          ext,
+        )
+      ) {
+        const pre = el(B, "pre");
+        pre.textContent = await (await blob(f)).text();
+      } else el(B, "p", "此文件请下载后查看。");
+    }
+    function fileView(p) {
+      const drop = el(
+        p,
+        "label",
+        "＋ 选择文件、拖入或粘贴 · 每个文件最大 50 MB",
+        "drop",
+      );
+      drop.htmlFor = "picker";
+      const a = box(p),
+        selected = new Set(),
+        body = box(p, grid ? "tiles" : "panel"),
+        s = search(a, draw);
+      const sort = el(a, "select");
+      for (const t of ["最新上传", "文件最大", "按名称"])
+        sort.add(new Option(t, t));
+      sort.onchange = draw;
+      if (extended) {
+        const dirs = el(a, "select");
+        dirs.add(new Option("所有文件", ""));
+        for (const d of new Set(
+          Object.values(meta)
+            .map((v) => v.folder)
+            .filter(Boolean),
+        ))
+          dirs.add(new Option(d, d));
+        dirs.value = folder;
+        dirs.onchange = () => {
+          folder = dirs.value;
+          draw();
+        };
+      }
+      btn(a, grid ? "列表" : "网格", () => {
+        localStorage.grid = +!grid;
+        grid = !grid;
+        render();
+      });
+      const chosen = () => [...selected];
+      btn(a, "全选 / 清空", () => {
+        const boxes = body.querySelectorAll("input[type=checkbox]");
+        const yes = selected.size !== boxes.length;
+        for (const cb of boxes) if (cb.checked !== yes) cb.click();
+      });
+      btn(a, "批量下载", async () => {
+        for (const f of chosen()) save(title(f), await blob(f));
+      });
+      btn(a, "检查引用", () => references(selected.size ? chosen() : active()));
+      if (extended)
+        btn(a, "移动到文件夹", async () => {
+          if (!selected.size) return notice("请先勾选文件");
+          const d = prompt("输入已有或新文件夹名称，留空移回根目录");
+          if (d === null) return;
+          for (const f of chosen()) await asset(f, title(f), d.trim());
+          folder = d.trim();
+          await reload();
+        });
+      btn(
+        a,
+        extended ? "移入回收站" : "永久删除",
+        () => archive(chosen()),
+        "danger",
+      );
+      function draw() {
+        selected.clear();
+        body.replaceChildren();
+        let rows = active().filter(
+          (f) =>
+            (!folder || meta[f.name]?.folder === folder) &&
+            [title(f), f.name, f.metadata?.mimetype]
+              .join(" ")
+              .toLowerCase()
+              .includes(s.value.toLowerCase()),
+        );
+        if (sort.selectedIndex === 1) rows.sort((a, b) => size(b) - size(a));
+        if (sort.selectedIndex === 2)
+          rows.sort((a, b) => title(a).localeCompare(title(b)));
+        if (!rows.length) el(body, "p", "暂无匹配文件");
+        for (const f of rows) {
+          const r = row(
+            body,
+            title(f),
+            [meta[f.name]?.folder, fmtSize(size(f)), fmtTime(f.created_at)]
+              .filter(Boolean)
+              .join(" · "),
+          );
+          const check = el(r, "input");
+          check.type = "checkbox";
+          check.onchange = () =>
+            check.checked ? selected.add(f) : selected.delete(f);
+          r.prepend(check);
+          if (grid && isPic(f)) {
+            let img = el(r, "img", "", "thumb");
+            img.loading = "lazy";
+            img.src = url(f);
+            img.onclick = () => run(() => preview(f));
+            r.prepend(img);
+          }
+          btn(r, "预览", () => preview(f));
+          btn(r, "复制", () => copy(url(f)));
+          if (extended)
+            btn(r, "改名", async () => {
+              const n = prompt("显示名称（直链不变）", title(f));
+              if (n?.trim()) {
+                await asset(f, n.trim(), meta[f.name]?.folder || "");
+                await reload();
+              }
+            });
+          r.oncontextmenu = (e) => {
+            e.preventDefault();
+            modal(title(f));
+            copies(box(B), f);
+            btn(B, "查看引用", () => $("pop").close() || references([f]));
+          };
+        }
+      }
+      draw();
+    }
+    function sendFile(name, b, onProgress) {
+      return new Promise((resolve, reject) => {
+        const x = new XMLHttpRequest();
+        x.open("POST", SUPABASE_URL + storage + "files/" + path(name));
+        for (const [k, v] of Object.entries(
+          apiHeaders({
+            "x-upsert": "false",
+            "Content-Type": b.type || "application/octet-stream",
+          }),
+        ))
+          x.setRequestHeader(k, v);
+        x.upload.onprogress = (e) => onProgress(e.loaded);
+        x.onload = () =>
+          x.status >= 200 && x.status < 300
+            ? resolve()
+            : reject(Error("上传失败 " + x.status));
+        x.onerror = () => reject(Error("网络异常"));
+        x.send(b);
+      });
+    }
+    function library(src) {
+      return new Promise((ok, no) => {
+        let s = el(document.head, "script");
+        s.src = src;
+        s.onload = ok;
+        s.onerror = () => no(Error("加载失败"));
+      });
+    }
+    async function uploadLarge(name, b, hash, progress) {
+      if (!window.tus)
+        try {
+          await library(
+            "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js",
+          );
+        } catch {
+          return sendFile(name, b, progress);
+        }
+      return new Promise((ok, no) => {
+        const upload = new tus.Upload(b, {
+          endpoint: SUPABASE_URL + "/storage/v1/upload/resumable",
+          headers: apiHeaders({ "x-upsert": "false" }),
+          chunkSize: 6291456,
+          retryDelays: [0, 2000, 5000],
+          fingerprint: () => Promise.resolve("mq-" + hash),
+          removeFingerprintOnSuccess: true,
+          metadata: {
+            bucketName: "files",
+            objectName: name,
+            contentType: b.type || "application/octet-stream",
+            cacheControl: "3600",
+          },
+          onProgress: progress,
+          onSuccess: ok,
+          onError: no,
+        });
+        upload
+          .findPreviousUploads()
+          .then((prev) => {
+            if (prev.length) upload.resumeFromPreviousUpload(prev[0]);
+            upload.start();
+          })
+          .catch(no);
+      });
+    }
+    async function upload(batch) {
+      if (busy) return notice("请等待当前上传完成");
+      busy = true;
+      try {
+        for (const file of batch) {
+          const r = row($("queue"), file.name, fmtSize(file.size)),
+            bar = el(r, "progress"),
+            status = el(r, "small", "准备中");
+          bar.value = 0;
+          try {
+            const { blob: b, ext } = await prepareBlob(file),
+              hash = await digest(b);
+            let f = files.find((f) => f.name.includes(hash));
+            if (!f) {
+              const storageKey = "upload-" + hash;
+              const name =
+                localStorage.getItem(storageKey) ||
+                hash +
+                  "-" +
+                  encodeURIComponent(
+                    Array.from(file.name.replace(/\.[^.]+$/, ""))
+                      .slice(0, 65)
+                      .join(""),
+                  )
+                    .replace(/_/g, "%5F")
+                    .replace(/%/g, "_")
+                    .replace(/[^a-z0-9_.-]/gi, "-") +
+                  "." +
+                  ext;
+              localStorage.setItem(storageKey, name);
+              const progress = (n) => {
+                bar.value = n / (b.size || 1);
+                status.textContent = Math.round(100 * bar.value) + "%";
+              };
+              if (b.size > 6291456) await uploadLarge(name, b, hash, progress);
+              else await sendFile(name, b, progress);
+              localStorage.removeItem(storageKey);
+              f = { name };
+              files.unshift(f);
+              status.textContent = "已上传";
+            } else
+              status.textContent = meta[f.name]?.trashed
+                ? "已存在于回收站"
+                : "已复用";
+            bar.value = 1;
+            copies(r, f);
+          } catch (e) {
+            status.textContent = e.message;
+            btn(r, "重试", () => upload([file]));
+          }
+          btn(r, "×", () => r.remove());
+        }
+        await reload();
+      } finally {
+        busy = false;
+      }
+    }
+    $("picker").onchange = (e) => {
+      const fs = [...e.target.files];
+      e.target.value = "";
+      run(() => upload(fs));
+    };
+    $("upload").onclick = () => $("picker").click();
+    window.ondragover = (e) => e.preventDefault();
+    window.ondrop = (e) => {
+      e.preventDefault();
+      if (tab !== "files") return notice("请在文件页拖入上传");
+      run(() => upload([...e.dataTransfer.files]));
+    };
+    window.onpaste = (e) => {
+      if (tab === "files" && e.clipboardData.files.length) {
+        e.preventDefault();
+        run(() => upload([...e.clipboardData.files]));
+      }
+    };
+    function raw(r) {
+      return decodeNl(r.content);
+    }
+    async function erase(rows) {
+      if (!key) throw Error("请先在设置中填写管理口令");
+      if (
+        !rows.length ||
+        !confirm(
+          (extended ? "移至回收站" : "永久删除") +
+            " · " +
+            rows.length +
+            " 条记录？",
+        )
+      )
+        return;
+      try {
+        for (let i = 0; i < rows.length; i += 100) {
+          const ids = rows.slice(i, i + 100).map((r) => r.id);
+          if (extended) await api(rest + "rpc/note_bin", { ids }, "POST", true);
+          else {
+            const r = await fetch(
+              SUPABASE_URL + rest + "messages?id=in.(" + ids.join(",") + ")",
+              {
+                method: "DELETE",
+                headers: apiHeaders({
+                  "x-admin-key": key,
+                  Prefer: "return=representation",
+                }),
+              },
+            );
+            if (!key || !r.ok || (await r.json()).length !== ids.length)
+              throw Error("未能删除全部记录，请核对管理口令");
+          }
+        }
+      } finally {
+        $("pop").close();
+        await reload();
+      }
+    }
+    function noteView(p) {
+      const tools = box(p),
+        list = box(p, "panel"),
+        s = search(tools, draw);
+      btn(tools, "全部导出", async () =>
+        save(
+          "notes.json",
+          JSON.stringify(
+            (await all())
+              .filter((r) => !isLog(r))
+              .map((r) => ({ ...r, content: raw(r) })),
+            null,
+            2,
+          ),
+        ),
+      );
+      btn(tools, "搜索正文", async () => {
+        if (!s.value.trim()) return;
+        const rows = await all();
+        modal("正文搜索 · 含历史版本");
+        let n = 0;
+        for (const r of rows)
+          if (
+            !isLog(r) &&
+            raw(r).toLowerCase().includes(s.value.toLowerCase())
+          ) {
+            n++;
+            el(
+              row(B, r.conversation_id, fmtTime(r.created_at)),
+              "pre",
+              raw(r).slice(0, 350),
+            );
+          }
+        if (!n) el(B, "p", "没有匹配结果");
+      });
+      function draw() {
+        list.replaceChildren();
+        for (const b of books.filter((b) =>
+          (b.user_id + "/" + b.conversation_id)
+            .toLowerCase()
+            .includes(s.value.toLowerCase()),
+        )) {
+          const r = row(
+            list,
+            b.conversation_id,
+            b.user_id + " · " + b.rows + " 个版本 · " + fmtSize(b.bytes),
+          );
+          btn(r, "打开", () => (location.href = link(b)));
+          btn(r, "复制链接", () => copy(link(b)));
+          btn(r, "版本", () => historyView(b));
+          btn(r, "导出", async () => {
+            const [m] = await messages(b, "", 1);
+            if (m) save(b.conversation_id + ".md", raw(m));
+          });
+          if (extended)
+            btn(r, "重命名", async () => {
+              const n = prompt(
+                "新笔记本名称，旧链接将不再指向此笔记",
+                b.conversation_id,
+              );
+              if (n && n !== b.conversation_id) {
+                await api(
+                  rest + "rpc/note_rename",
+                  { u: b.user_id, c: b.conversation_id, n },
+                  "POST",
+                  true,
+                );
+                await reload();
+              }
+            });
+        }
+        if (!list.children.length) el(list, "p", "暂无笔记");
+      }
+      draw();
+    }
+    async function historyView(b) {
+      const rows = await all(b);
+      modal(b.conversation_id + " · 历史版本");
+      const selected = new Set(),
+        tools = box(B),
+        list = box(B, "panel");
+      btn(tools, "对比两版", async () => {
+        if (selected.size !== 2) throw Error("请勾选两个版本");
+        const [a, z] = [...selected].sort((a, b) => a.id - b.id);
+        const diff = el(B, "pre");
+        B.prepend(diff);
+        if (!window.Diff)
+          try {
+            await library(
+              "https://cdn.jsdelivr.net/npm/diff@7.0.0/dist/diff.min.js",
+            );
+          } catch {}
+        const parts = window.Diff
+          ? Diff.diffLines(raw(a), raw(z))
+          : [
+              { removed: true, value: raw(a) },
+              { added: true, value: raw(z) },
+            ];
+        for (const part of parts)
+          el(
+            diff,
+            part.added ? "ins" : part.removed ? "del" : "span",
+            part.value,
+          );
+      });
+      btn(tools, "删除所选", () => erase([...selected]), "danger");
+      btn(tools, "清理旧版", () => {
+        const n = Number(prompt("保留最近多少个版本？", "100"));
+        if (Number.isInteger(n) && n > 0) return erase(rows.slice(n));
+      });
+      let i = 0;
+      const more = btn(B, "加载更多", draw);
+      function draw() {
+        for (const m of rows.slice(i, i + 50)) {
+          const r = row(
+              list,
+              "#" + m.id + " · " + fmtTime(m.created_at),
+              raw(m).slice(0, 72),
+            ),
+            cb = el(r, "input");
+          cb.type = "checkbox";
+          cb.onchange = () =>
+            cb.checked ? selected.add(m) : selected.delete(m);
+          r.prepend(cb);
+          btn(r, "查看", () => {
+            const pre = r.querySelector("pre");
+            if (pre) pre.remove();
+            else el(r, "pre", raw(m), "grow");
+          });
+          btn(r, "导出", () =>
+            save(b.conversation_id + "-" + m.id + ".md", raw(m)),
+          );
+          btn(r, "恢复", async () => {
+            if (confirm("将此版本追加为最新笔记？")) {
+              await api(rest + "messages", {
+                user_id: b.user_id,
+                conversation_id: b.conversation_id,
+                role: "user",
+                content: tag + raw(m),
+              });
+              $("pop").close();
+              await reload();
+            }
+          });
+        }
+        i += 50;
+        more.hidden = i >= rows.length;
+      }
+      draw();
+    }
+    function logLines(rows) {
+      return [
+        ...new Set(
+          rows
+            .flatMap((r) => raw(r).split("\n"))
+            .filter((l) => /^\d{4}-\d\d-\d\d /.test(l)),
+        ),
+      ]
+        .sort()
+        .reverse();
+    }
+    async function logs(p) {
+      const rows = await all(logBook),
+        lines = logLines(rows),
+        counter = new Map();
+      for (const l of lines) {
+        const field = l.split(" · ").find((x) => x.startsWith("笔记="));
+        if (field) {
+          let k = field.slice(3);
+          try {
+            k = decodeURIComponent(k);
+          } catch {}
+          counter.set(k, (counter.get(k) || 0) + 1);
+        }
+      }
+      if (counter.size)
+        el(
+          p,
+          "p",
+          Array.from(counter, ([n, c]) => n + " · " + c + " 次").join("　"),
+        );
+      const a = box(p),
+        q = search(a, draw),
+        date = el(a, "input"),
+        summary = el(p, "p"),
+        list = box(p, "panel");
+      date.type = "date";
+      date.onchange = draw;
+      let visible = [],
+        page = 0;
+      btn(a, "导出 CSV", () =>
+        save(
+          "visits.csv",
+          "\ufeff" +
+            visible
+              .map((l) => '"' + l.replaceAll('"', '""') + '"')
+              .join("\r\n"),
+          "text/csv",
+        ),
+      );
+      btn(
+        a,
+        "清理日志",
+        async () => {
+          const n = prompt("按数据库写入时间保留最近几天？", "30");
+          if (n && /^\d+$/.test(n))
+            await erase(
+              rows.filter(
+                (r) =>
+                  Date.parse(r.created_at) < Date.now() - Number(n) * 86400000,
+              ),
+            );
+        },
+        "danger",
+      );
+      const controls = box(p),
+        prev = btn(controls, "上一页", () => {
+          page--;
+          paint();
+        }),
+        next = btn(controls, "下一页", () => {
+          page++;
+          paint();
+        });
+      function draw() {
+        page = 0;
+        visible = lines.filter(
+          (l) =>
+            l.startsWith(date.value) &&
+            l.toLowerCase().includes(q.value.toLowerCase()),
+        );
+        paint();
+      }
+      function paint() {
+        list.replaceChildren();
+        summary.textContent =
+          visible.length +
+          " 条访问 · 第 " +
+          (page + 1) +
+          " 页 · " +
+          [
+            "Chrome",
+            "Safari",
+            "Firefox",
+            "Edge",
+            "Windows",
+            "Android",
+            "iPhone",
+          ]
+            .map((k) => k + " " + visible.filter((l) => l.includes(k)).length)
+            .join(" / ") +
+          " （关键词统计）";
+        for (const l of visible.slice(page * 50, page * 50 + 50))
+          row(list, l.slice(0, 19), l.slice(19));
+        prev.hidden = page < 1;
+        next.hidden = (page + 1) * 50 >= visible.length;
+      }
+      draw();
+    }
+    async function trash(p) {
+      if (!extended)
+        return el(p, "p", "启用数据库扩展后可在这里恢复记录、管理已移除文件。");
+      el(p, "p", "文件移入回收站后直链仍然可用，永久删除才会释放空间。");
+      for (const f of files.filter((f) => meta[f.name]?.trashed)) {
+        const r = row(p, title(f), fmtSize(size(f)));
+        btn(r, "恢复", async () => {
+          await asset(f, title(f), meta[f.name].folder);
+          await reload();
+        });
+        btn(
+          r,
+          "永久删除",
+          async () => {
+            if (confirm("永久删除文件？所有引用将失效。")) {
+              await removeFile(f);
+              await reload();
+            }
+          },
+          "danger",
+        );
+      }
+      if (!key) return el(p, "p", "请在设置中输入口令查看已移除的笔记和日志。");
+      for (const t of await api(rest + "rpc/note_bin_list", {}, "POST", true)) {
+        const r = row(p, t.conversation_id + " · #" + t.id, fmtTime(t.removed));
+        for (const [label, restore] of [
+          ["恢复", true],
+          ["永久删除", false],
+        ])
+          btn(r, label, async () => {
+            if (confirm(label + "此记录？恢复将追加为最新版。")) {
+              await api(
+                rest + "rpc/note_bin_finish",
+                { item: t.id, restore },
+                "POST",
+                true,
+              );
+              await reload();
+            }
+          });
+      }
+    }
+    function settings(p) {
+      el(p, "h2", "管理口令");
+      el(p, "p", "仅保存在当前标签页，关闭后清除。");
+      const a = box(p),
+        k = el(a, "input");
+      k.type = "password";
+      k.placeholder = key ? "已保存 · 可重新输入" : "输入口令";
+      btn(a, "保存", () => {
+        if (k.value) {
+          sessionStorage.look_admin_key = key = k.value;
+          k.value = "";
+          notice("已保存");
+        }
+      });
+      btn(a, "清除", () => {
+        sessionStorage.removeItem("look_admin_key");
+        key = k.value = "";
+        notice("已清除");
+      });
+      if (extended) {
+        el(p, "h2", "自动清理 · 北京时间每天 03:00");
+        el(
+          p,
+          "p",
+          "0 表示关闭。超限笔记和过期日志先移入回收站。文件需手动永久删除。",
+        );
+        btn(p, "读取清理设置", async () => {
+          const r = await api(rest + "rpc/note_limits", {}, "POST", true);
+          modal("清理设置");
+          const fields = [
+            "版本数（每本）",
+            "日志保留天数",
+            "回收站记录保留天数",
+          ].map((t, i) => {
+            const a = row(B, t, "");
+            const n = el(a, "input");
+            n.type = "number";
+            n.min = 0;
+            n.value = [r.versions, r.logs, r.bin_days][i];
+            return n;
+          });
+          btn(B, "保存", async () => {
+            const [v, l, b] = fields.map((n) => Number(n.value));
+            if (
+              confirm(
+                "确认保存？回收站超过设定天数的记录将永久删除，0 代表关闭。",
+              )
+            ) {
+              await api(rest + "rpc/note_limits", { v, l, b }, "POST", true);
+              $("pop").close();
+              notice("已保存");
+            }
+          });
+        });
+      }
+      el(p, "h2", "数据库扩展");
+      el(
+        p,
+        "p",
+        extended
+          ? "已启用 · 文件整理、回收站、笔记重命名"
+          : "尚未连接 · 文件整理、回收站和重命名需要在 Supabase 启用扩展。",
+      );
+      el(
+        p,
+        "p",
+        "批量导出含历史版本。文件直链不会随显示名改变。容量上限按当前预设估算。",
+      );
+    }
+    window.onhashchange = () => run(render);
+    $("refresh").onclick = () => run(reload);
+    run(async () => {
+      try {
+        await reload();
+      } catch (e) {
+        V.textContent = e.message;
+        throw e;
+      }
+    });
+  </script>
+</html>
