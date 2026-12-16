@@ -456,7 +456,26 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
 .note-ask .ask-danger{background:#ffaca5;color:#41130f;border-color:transparent}
 .note-ask .ask-close{position:absolute;top:18px;right:17px;width:32px;height:32px;padding:0;font-size:22px;color:#a9adb3;background:none;border:none}
 .note-ask .ask-close:hover{background:#ffffff0d}
-</style>
+
+    .monitor {font-variant-numeric:tabular-nums}
+    .monitor .grow {flex:1}
+    .monitor .cards {grid-template-columns:repeat(auto-fit,minmax(min(162px,100%),1fr));margin:10px 0}
+    .monitor .bars {margin:16px 0 8px;height:135px}
+    .monitor .bars button {min-width:0;min-height:0;flex:1;padding:0;border:none;border-radius:4px 4px 0 0}
+    .monitor .bars button:hover {filter:brightness(1.25)}
+    .monitor button[aria-pressed=true] {color:#acf0d2;background:#233a33;border-color:#487661}
+    .monitor .breakdowns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;margin:12px 0}
+    .monitor .breakdowns .actions {margin-top:10px;font-size:14px}
+    .monitor .breakdowns progress {display:block;height:6px;margin-top:4px}
+    .monitor select {width:auto;max-width:100%}
+    @media(max-width:640px){
+      .monitor .cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+      .monitor .cards article:last-child:nth-child(odd){grid-column:1/-1}
+      .monitor .bars {gap:3px}
+      .monitor h2 {flex-basis:100%}
+      .monitor button {padding:7px}
+    }
+  </style>
   <aside>
     <a href="/">←　Note</a>
     <nav id="nav"></nav>
@@ -992,36 +1011,103 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       el(a, "small", sub);
     }
     function renderMonitor(p, data) {
-      const { hours, start, end, memory, connections } = data;
-      if (!Array.isArray(hours) || hours.length !== 24 || !Number.isFinite(start) ||
-          !Number.isFinite(end) || !hours.every(h => Array.isArray(h) &&
-            h.length === 3 && h.every(n => Number.isSafeInteger(n) && n >= 0))) throw Error();
+      const { buckets, end, db = {}, connections, memory } = data;
+      if (!Array.isArray(buckets) || !Number.isFinite(end)) throw Error();
       const panel = document.createElement("section");
-      const sum = a => a.reduce((x,y) => x+y,0);
-      const totals = hours.map(sum), max = Math.max(1,...totals);
+      panel.className = "monitor";
+      const num = Number.isFinite;
       const clock = t => new Date(t).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"});
-      el(panel,"h2","API 请求 · 近 24 小时");
-      const cards = box(panel,"cards");
-      card(cards,"请求总数",sum(totals),"不含预检请求");
-      card(cards,"客户端错误",sum(hours.map(h=>h[1])),"HTTP 4xx");
-      card(cards,"服务端错误",sum(hours.map(h=>h[2])),"HTTP 5xx");
-      if (Number.isFinite(memory)) card(cards,"内存使用",memory+"%","当前快照");
-      if (Number.isFinite(connections)) card(cards,"数据库连接",connections,"当前快照");
-      const detail = el(panel,"small");
-      const chart = box(panel,"bars");
-      chart.style.marginBlock = "12px";
-      hours.forEach(([ok,warn,err],i)=>{
-        const bar = el(chart,"i");
-        const n = totals[i], green = 100*ok/(n||1), amber = 100*(ok+warn)/(n||1);
-        bar.style.height = Math.max(2,100*n/max)+"%";
-        bar.style.background = n ? `linear-gradient(to top,#8bd3b3 ${green}%,#efba65 ${green}% ${amber}%,#ef8484 ${amber}%)` : "#41464a";
-        bar.tabIndex = 0;
-        bar.title = clock(start+i*3600000)+" – "+clock(start+(i+1)*3600000)+" · "+n+" 次 · 4xx "+warn+" · 5xx "+err;
-        bar.setAttribute("aria-label",bar.title);
-        bar.onfocus = bar.onclick = bar.onmouseenter = () => detail.textContent = bar.title;
-        if(i===23) detail.textContent = bar.title;
+      const head = box(panel);
+      el(head,"h2","服务监控","grow");
+      el(head,"small",(db.up === 1 ? "● 数据库在线" : db.up === 0 ? "数据库离线" : "资源指标暂缺")+" · "+clock(end)+" 快照");
+      const resources=box(panel,"cards");
+      function gauge(name,value,sub,ratio){
+        card(resources,name,value,sub);
+        const bar=el(resources.lastChild,"progress");
+        bar.value=Math.max(0,Math.min(1,ratio));
+      }
+      if(num(memory)) gauge("内存",memory+"%",fmtSize(db.available)+" 可用 / "+fmtSize(db.ram),memory/100);
+      if(db.disk && num(db.free)) gauge("数据盘",((1-db.free/db.disk)*100).toFixed(1)+"%",fmtSize(db.free)+" 可用 / "+fmtSize(db.disk),1-db.free/db.disk);
+      if(num(connections)&&db.max) gauge("数据库连接",connections+" / "+db.max,"当前连接 / 上限",connections/db.max);
+      if(num(db.hit)) gauge("缓存命中率",db.hit.toFixed(2)+"%","数据库累计",db.hit/100);
+      if(num(db.cpu)) gauge("CPU 非空闲",db.cpu.toFixed(1)+"%","开机以来平均",db.cpu/100);
+      const meta=[];
+      if(db.load?.every(num)) meta.push("负载 1 / 5 / 15 分钟　"+db.load.join(" / "));
+      if(num(db.boot)) meta.push("已运行 "+Math.floor((end/1000-db.boot)/3600)+" 小时");
+      if(num(db.deadlocks)) meta.push("累计死锁 "+db.deadlocks);
+      el(panel,"small",meta.join("　 · 　"));
+      const nav=box(panel);
+      el(nav,"h2","API 请求","grow");
+      const names={all:"全部服务",rest:"数据接口",storage:"文件存储",auth:"身份认证",realtime:"实时连接",functions:"云函数",other:"其他"};
+      const filter=el(nav,"select");
+      filter.setAttribute("aria-label","筛选服务");
+      for(const [key,label] of Object.entries(names)) if(key==="all"||buckets.some(r=>r[2]===key)) el(filter,"option",label).value=key;
+      let n=24;
+      const switches=[1,6,12,24].map(v=>{
+        const button=el(nav,"button",v+"h");
+        button.onclick=()=>{n=v;draw()};
+        return button;
       });
-      el(panel,"small","昨天 "+clock(start)+" 至今天 "+clock(end)+" · 绿色正常 / 黄 4xx / 红 5xx · 选择柱形查看详情");
+      const view=box(panel,"report");
+      filter.onchange=draw;
+      function draw(){
+        switches.forEach(b=>b.setAttribute("aria-pressed",String(parseInt(b.textContent)===n)));
+        view.replaceChildren();
+        const rows=buckets.filter(r=>r[0]>=24-n&&(filter.value==="all"||r[2]===filter.value));
+        const sum=(list,i=4)=>list.reduce((s,r)=>s+r[i],0);
+        const total=sum(rows),timed=sum(rows,5),slow=sum(rows,7);
+        const errors=rows.filter(r=>r[1]>=400);
+        const bad=sum(errors),server=sum(errors.filter(r=>r[1]>=500));
+        const hours=Array.from({length:n},(_,i)=>rows.filter(r=>r[0]===24-n+i));
+        const peak=Math.max(...hours.map(h=>sum(h)));
+        const cards=box(view,"cards");
+        card(cards,"请求总量",total,"每小时峰值 "+peak);
+        card(cards,"无错误响应",total?((total-bad)*100/total).toFixed(1)+"%":"—","1xx 至 3xx · "+(total-bad)+" 次");
+        card(cards,"异常响应",bad,"4xx "+(bad-server)+" · 5xx "+server);
+        card(cards,"平均源站耗时",timed?Math.round(sum(rows,6)/timed)+" ms":"—","计时样本 "+timed);
+        card(cards,"慢请求",timed?slow:"—","耗时 ≥ 1 秒");
+        const plot=el(view,"article");
+        const detail=el(plot,"small");
+        const chart=box(plot,"bars");
+        const time=i=>clock(end-(n-i)*3600000);
+        hours.forEach((h,i)=>{
+          const count=sum(h),ok=sum(h.filter(r=>r[1]<400)),err=sum(h.filter(r=>r[1]>=500));
+          const bar=el(chart,"button");
+          bar.style.height=Math.max(3,100*count/(peak||1))+"%";
+          const a=100*ok/(count||1),b=100-100*err/(count||1);
+          bar.style.background=count?`linear-gradient(to top,#90d8bc ${a}%,#f2bc6d ${a}% ${b}%,#f28783 ${b}%)`:"#41464a";
+          bar.title=time(i)+" – "+time(i+1)+" · "+count+" 次 · 4xx "+(count-ok-err)+" · 5xx "+err;
+          bar.setAttribute("aria-label",bar.title);
+          bar.onfocus=bar.onclick=bar.onmouseenter=()=>detail.textContent=bar.title;
+          if(i===n-1) bar.onclick();
+        });
+        const axis=box(plot);
+        el(axis,"small",time(0),"grow");
+        el(axis,"small","正常 / 4xx / 5xx");
+        el(axis,"small",time(n));
+        const grid=box(view,"breakdowns");
+        function rank(title,list,key,label,color){
+          const block=el(grid,"article");
+          el(block,"b",title);
+          const groups=new Map();
+          for(const r of list) groups.set(r[key],(groups.get(r[key])||0)+r[4]);
+          if(!groups.size) el(block,"small","此时段无记录");
+          for(const [k,v] of [...groups].sort((a,b)=>b[1]-a[1])){
+            const line=box(block);
+            el(line,"span",label(k),"grow");
+            const faults=key===2?sum(errors.filter(r=>r[2]===k)):0;
+            el(line,"small",v+" 次"+(faults?" · 异常 "+faults:""));
+            const bar=el(block,"progress");
+            bar.value=v/sum(list);
+            bar.style.accentColor=color;
+          }
+        }
+        rank("服务分布",rows,2,k=>names[k],"#93dabe");
+        rank("请求方法",rows,3,k=>k,"#94bdf7");
+        rank("异常状态码",errors,1,k=>k+ " "+({400:"请求格式",401:"未认证",403:"拒绝访问",404:"未找到",409:"冲突",429:"限流",500:"内部错误",502:"网关错误",503:"不可用"}[k]||""),"#f5ac85");
+        el(view,"small","按网关请求统计，含后台操作，不含 OPTIONS 和监控自身请求。时间按本机时区显示。");
+      }
+      draw();
       p.append(panel);
     }
     async function overview(p) {
