@@ -636,10 +636,10 @@
       const r = await fetch(SUPABASE_URL + route, {
         method,
         headers: apiHeaders({
-          "Content-Type": "application/json",
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...(admin ? { "x-admin-key": key } : {}),
         }),
-        body: body ? JSON.stringify(body) : undefined,
+        body: body === undefined ? undefined : JSON.stringify(body),
         cache: "no-store",
       });
       const raw = await r.text();
@@ -749,6 +749,7 @@
         ? location.hash.slice(1)
         : "home";
       $("heading").textContent = tabs[tab][0];
+      $("queue").hidden = tab === "trash";
       for (const k in tabs) $("tab-" + k).classList.toggle("on", tab === k);
       V.replaceChildren();
       const p = box(V, "panel");
