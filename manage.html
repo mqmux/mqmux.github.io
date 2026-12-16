@@ -2010,46 +2010,112 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       }
       draw();
     }
+    let binBusy = false;
     async function trash(p) {
-      if (!extended)
-        return el(p, "p", "启用数据库扩展后可在这里恢复记录、管理已移除文件。");
-      el(p, "p", "文件移入回收站后直链仍然可用，永久删除才会释放空间。");
-      for (const f of files.filter((f) => meta[f.name]?.trashed)) {
-        const r = row(p, title(f), fmtSize(size(f)));
-        btn(r, "恢复", async () => {
-          await asset(f, title(f), meta[f.name].folder);
-          await reload();
-        });
-        btn(
-          r,
-          "永久删除",
-          async () => {
-            if (await askDecision("永久删除文件？所有引用将失效。")) {
-              await removeFile(f);
-              await reload();
-            }
-          },
-          "danger",
-        );
+      if (!extended) return el(p,"p","请先启用回收站扩展。");
+      const listFiles = list;
+      const rpc = (name, args={}) => api(rest+"rpc/"+name,args,"POST",true);
+      const records = key ? await rpc("note_bin_list") : [];
+      const items = [
+        ...files.filter(f=>meta[f.name]?.trashed).map(f=>({
+          f, name:title(f), kind:"文件", bytes:size(f), removed:meta[f.name].trashed
+        })),
+        ...records.map(t=>({...t,kind:t.is_log?"日志":"笔记版本",
+          name:(t.is_log?"访问日志":t.conversation_id)+" · #"+t.id}))
+      ].sort((a,b)=>Date.parse(b.removed)-Date.parse(a.removed));
+      const bytes = arr => arr.reduce((n,x)=>n+x.bytes,0);
+      const summary = box(p,"cards");
+      for(const kind of ["文件","笔记版本","日志"]){
+        const group=items.filter(x=>x.kind===kind);
+        const hidden=!key && kind!=="文件";
+        card(summary,kind,hidden?"未解锁":fmtSize(bytes(group)),hidden?"请先填写管理口令":group.length+" 项 · "+(kind==="文件"?"存储占用":"记录大小估算"));
       }
-      if (!key) return el(p, "p", "请在设置中输入口令查看已移除的笔记和日志。");
-      for (const t of await api(rest + "rpc/note_bin_list", {}, "POST", true)) {
-        const r = row(p, t.conversation_id + " · #" + t.id, fmtTime(t.removed));
-        for (const [label, restore] of [
-          ["恢复", true],
-          ["永久删除", false],
-        ])
-          btn(r, label, async () => {
-            if (await askDecision(label + "此记录？恢复将追加为最新版。")) {
-              await api(
-                rest + "rpc/note_bin_finish",
-                { item: t.id, restore },
-                "POST",
-                true,
-              );
-              await reload();
-            }
-          });
+      el(p,"p","回收站中的文件直链仍可访问。恢复笔记保留原时间与版本顺序。");
+      if(!key) {
+        btn(p,"前往设置填写管理口令",()=>go("settings"));
+        if(!items.length) return;
+      }
+      if(!items.length) return el(p,"small","回收站为空");
+      const tools=box(p);
+      const filter=el(tools,"select");
+      filter.setAttribute("aria-label","回收站类型");
+      for(const v of ["全部",...new Set(items.map(x=>x.kind))]) el(filter,"option",v);
+      const input=el(tools,"input","","grow");
+      input.type="search"; input.placeholder="搜索名称或编号";
+      const actions=box(p);
+      const selected=new Set();
+      const toggle=btn(actions,"全选",()=>{
+        const all=visible.every(x=>selected.has(x));
+        visible.forEach(x=>all?selected.delete(x):selected.add(x));
+        paint();
+      });
+      const status=el(actions,"small","","grow");
+      const restoreBtn=btn(actions,"恢复所选",()=>apply([...selected],true));
+      const deleteBtn=btn(actions,"永久删除所选",()=>apply([...selected],false),"danger");
+      const clear=btn(actions,"清空回收站",()=>apply(items,false,true),"danger");
+      const body=el(p,"div");
+      let visible=[];
+      function update(){
+        status.textContent="已选 "+selected.size+" / "+visible.length+" · "+fmtSize(bytes([...selected]));
+        toggle.disabled=!visible.length;
+        toggle.textContent=selected.size&&selected.size===visible.length?"取消全选":"全选当前列表";
+        restoreBtn.disabled=deleteBtn.disabled=!selected.size||!key;
+        clear.hidden=!key||!!input.value||filter.value!=="全部";
+      }
+      function paint(){
+        body.replaceChildren();
+        const q=input.value.trim().toLowerCase();
+        visible=items.filter(x=>(filter.value==="全部"||filter.value===x.kind)&&x.name.toLowerCase().includes(q));
+        if(!visible.length) el(body,"small","没有匹配的项目");
+        for(const x of visible){
+          const line=row(body,x.name,x.kind+" · "+fmtSize(x.bytes)+" · 移入 "+fmtTime(x.removed)+(x.original?" · 原始 "+fmtTime(x.original):""));
+          if(!key) continue;
+          const cb=document.createElement("input");
+          cb.type="checkbox"; cb.checked=selected.has(x); cb.setAttribute("aria-label",x.name);
+          line.prepend(cb);
+          cb.onchange=()=>{if(cb.checked) selected.add(x); else selected.delete(x);update()};
+          btn(line,"恢复",()=>apply([x],true));
+          btn(line,"永久删除",()=>apply([x],false),"danger");
+        }
+        update();
+      }
+      filter.onchange=input.oninput=()=>{selected.clear();paint()};
+      paint();
+      async function apply(list,restore,empty=false){
+        if(binBusy||!list.length||!key) return;
+        const fs=list.filter(x=>x.f), rows=list.filter(x=>!x.f);
+        const op=restore?"恢复":empty?"清空回收站":"永久删除";
+        const detail=list.length+" 项（文件 "+fs.length+"，记录 "+rows.length+"），约 "+fmtSize(bytes(list))+"。";
+        const answer=await askPanel(op,detail+(restore?"记录将按原顺序恢复。":"删除后无法恢复。"+(fs.length?"文件直链将失效。":"")),
+          empty?[["请输入「清空」确认","","name"]]:[],op,!restore);
+        if(!answer||binBusy) return;
+        if(empty&&answer[0].trim()!=="清空") return notice("确认文字不匹配，未执行清空");
+        binBusy=true;
+        p.inert=true;
+        let done=0;
+        try {
+          if(fs.length){
+            const [latest,current]=await Promise.all([rpc("note_assets"),listFiles()]);
+            const ids=new Map(current.map(f=>[f.name,f.id]));
+            if(fs.some(x=>latest[x.f.name]?.trashed!==x.removed||ids.get(x.f.name)!==x.f.id))
+              throw Error("文件已变化，请核对后重试");
+          }
+          if(rows.length){
+            await rpc("note_bin_batch",{items:rows.map(({id,removed})=>({id,removed})),restore});
+            done+=rows.length;
+          }
+          for(const x of fs){
+            status.textContent=op+"中 "+done+" / "+list.length;
+            if(restore) await asset(x.f,x.name,meta[x.f.name].folder||"");
+            else await removeFile(x.f);
+            done++;
+          }
+          notice(op+"完成 · "+done+" 项");
+        } catch(e) {
+          notice("已完成 "+done+" / "+list.length+"，操作停止。"+e.message);
+        } finally {
+          binBusy=false; p.inert=false; await reload();
+        }
       }
     }
     function settings(p) {
