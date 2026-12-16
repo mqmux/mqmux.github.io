@@ -1337,8 +1337,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
   const explain = (e) =>
     ({
-      "Invalid login credentials": "邮箱或密码不正确",
-      "Email not confirmed": "请先在邮箱完成验证",
+      "Invalid login credentials": "账号或密码不正确",
+      "Email not confirmed": "该账号尚未激活",
       "cannot send": "当前无法发言，请检查群权限",
       removed: "你已被移出此群",
       "query returned no rows": "邀请码无效或已过期",
@@ -1537,55 +1537,97 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       name.maxLength = 30;
       name.required = true;
     }
-    const email = guest ? null : field(f, "邮箱", "", "email"),
-      pass = guest ? null : field(f, "密码", "", "password");
-    if (pass) {
-      email.required = pass.required = true;
-      pass.minLength = 6;
+    const signup = type === "注册";
+    const account = guest ? null : field(f, "账号"),
+      pass = guest ? null : field(f, "密码", "", "password"),
+      confirm = signup ? field(f, "确认密码", "", "password") : null;
+    if (name) name.autocomplete = "nickname";
+    if (account) {
+      account.autocomplete = "username";
+      account.autocapitalize = "none";
+      account.spellcheck = false;
+      account.placeholder = "3–24 位字母、数字或下划线";
+      pass.autocomplete = signup ? "new-password" : "current-password";
+      if (signup) {
+        pass.placeholder = "至少 8 位";
+        confirm.autocomplete = "new-password";
+      }
     }
-    const go = el(f, "button", "solid", guest ? "进入聊天室" : type);
+    f.noValidate = true;
+    const err = div(f, "err");
+    err.hidden = true;
+    err.setAttribute("role", "alert");
+    const go = el(
+      f,
+      "button",
+      "solid",
+      guest ? "进入聊天室" : signup ? "注册并进入" : "登录",
+    );
     div(
       p,
       "hint",
       guest
         ? "游客身份保存在当前浏览器，退出或清除站点数据后无法找回。"
-        : "注册后请按邮件提示验证邮箱。",
+        : "账号不区分大小写，无需邮箱。请妥善保存密码，暂不支持自助找回。",
     );
     f.onsubmit = async (e) => {
       e.preventDefault();
+      if (go.disabled) return;
+      const normal = go.textContent;
       go.disabled = true;
+      go.textContent = "正在连接…";
+      err.hidden = true;
+      row.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      let created = false;
       try {
-        if (name && !name.value.trim()) throw Error("请填写昵称");
-        const data = guest
-          ? await get(
-              api.auth.signInAnonymously({
-                options: { data: { nick: name.value.trim() } },
-              }),
-            )
-          : await get(
-              type === "登录"
-                ? api.auth.signInWithPassword({
-                    email: email.value.trim(),
-                    password: pass.value,
-                  })
-                : api.auth.signUp({
-                    email: email.value.trim(),
-                    password: pass.value,
-                    options: {
-                      emailRedirectTo: "https://mqmux.github.io/chat.html",
-                      data: { nick: name.value.trim() },
-                    },
-                  }),
+        const nick = name?.value.trim(),
+          username = account?.value.trim().toLowerCase();
+        if (name && !nick) throw Error("请填写昵称");
+        if (!guest && !/^[a-z0-9_]{3,24}$/.test(username))
+          throw Error("账号请用 3–24 位英文字母、数字或下划线");
+        if (!guest && !pass.value) throw Error("请填写密码");
+        if (signup) {
+          if (
+            pass.value.length < 8 ||
+            new TextEncoder().encode(pass.value).length > 72
+          )
+            throw Error("密码至少 8 位，最长 72 字节");
+          if (pass.value !== confirm.value) throw Error("两次输入的密码不一致");
+          const { error } = await api.functions.invoke("ch-register", {
+            body: { username, password: pass.value, nick },
+          });
+          if (error) {
+            const status = error.context?.status;
+            throw Error(
+              {
+                409: "账号已被注册，请更换账号或直接登录",
+                429: "注册过于频繁，请稍后再试",
+                422: "注册未通过，请尝试其他账号或密码",
+              }[status] || "注册服务暂不可用，请稍后重试",
             );
-        if (data.session) await start(data.user);
-        else {
-          login("登录");
-          toast("验证邮件已发送，请查收");
+          }
+          created = true;
         }
+        const data = await get(
+          guest
+            ? api.auth.signInAnonymously({ options: { data: { nick } } })
+            : api.auth.signInWithPassword({
+                email: username + "@users.chat.invalid",
+                password: pass.value,
+              }),
+        );
+        if (pass) pass.value = "";
+        if (confirm) confirm.value = "";
+        await start(data.user);
       } catch (e) {
-        toast(explain(e));
+        err.hidden = false;
+        err.textContent = created
+          ? "账号已创建，请切换到登录后重试"
+          : explain(e);
       } finally {
         go.disabled = false;
+        go.textContent = normal;
+        row.querySelectorAll("button").forEach((b) => (b.disabled = false));
       }
     };
   }
@@ -2693,7 +2735,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function profile() {
     const p = pop("我的资料"),
       x = people[me.id];
-    div(p, "hint", (me.is_anonymous ? "游客" : me.email) + "　#" + x.handle);
+    div(
+      p,
+      "hint",
+      (me.is_anonymous ? "游客" : "账号 " + me.email.split("@")[0]) +
+        "　#" +
+        x.handle,
+    );
     const n = field(p, "昵称", x.nick),
       b = field(p, "个性签名", x.bio);
     n.maxLength = 30;
