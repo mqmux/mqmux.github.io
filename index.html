@@ -1067,6 +1067,22 @@
     @media(max-width:640px){:is(.editor,.sheet-body) .request-actions [data-request-action=send]{padding-left:43px;padding-right:23px;font-size:12px}.request-actions [data-request-action=send]::before{left:9px;width:25px}.request-method{font-size:9px}}
     .request-actions [data-request-action=send]::before{content:attr(data-card-glyph);color:var(--card-icon-color,#91b7ff)}
     :is(.editor,.sheet-body) .request-actions [data-request-action=edit]{display:none}
+dialog.note-ask{position:fixed;inset:0;margin:auto;padding:0;width:min(424px,calc(100vw - 32px));max-width:none;max-height:90dvh;border:1px solid #373c42;border-radius:18px;background:#0c141d;color:#eef2f4;box-shadow:0 24px 90px #0009;font:14px/1.6 system-ui;text-align:left;--ask:#7ddaf5}
+dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
+.note-ask form{padding:24px;position:relative;margin:0}
+.note-ask h2{color:inherit;font:600 19px/1.5 system-ui;margin:0 30px 12px 0}
+.note-ask p{white-space:pre-line;overflow-wrap:anywhere;color:#b5bdc6;margin:0 0 18px;font:inherit}
+.note-ask label{display:block;font:13px/1.65 system-ui;color:#bdc6cd;margin-top:14px}
+.note-ask input{box-sizing:border-box;display:block;width:100%;margin:6px 0 0;border-radius:10px;border:1px solid #454a50;padding:10px 12px;background:#101214;color:#f1f4f7;font:16px/1.45 system-ui}
+.note-ask input::selection{background:#226884;color:white}
+.note-ask input:focus,.note-ask button:focus-visible{outline:2px solid var(--ask);outline-offset:2px}
+.note-ask .ask-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
+.note-ask button{cursor:pointer;font:500 14px/1.5 system-ui;padding:9px 17px;border:1px solid #40454a;border-radius:10px;background:#24272c;color:#e0e5e8}
+.note-ask button:hover{filter:brightness(1.15)}
+.note-ask .ask-primary{background:var(--ask);color:#0d211b;border-color:transparent}
+.note-ask .ask-danger{background:#ffaca5;color:#41130f;border-color:transparent}
+.note-ask .ask-close{position:absolute;top:18px;right:17px;width:32px;height:32px;padding:0;font-size:22px;color:#a9adb3;background:none;border:none}
+.note-ask .ask-close:hover{background:#ffffff0d}
 </style>
 </head>
 <body>
@@ -2447,8 +2463,78 @@
 
     // 只清除此版本实际使用的配置；完整版 note 的模型、温度和总结提示词保持原值。
     // 笔记内容存在服务器上，不受影响；清完直接重新载入，回到刚打开时的默认状态。
-    function resetSettings() {
-        if (!window.confirm('重置会清空本页使用的本地设置：\n\n' +
+    function askPanel(title, message, fields = [], action = '确定', danger = false) {
+        return new Promise(resolve => {
+            const dialog = document.createElement('dialog');
+            dialog.className = 'note-ask';
+            dialog.setAttribute('aria-labelledby','ask-heading');
+            const add = (parent, tag, text) => {
+                const node = document.createElement(tag);
+                if (text) node.textContent = text;
+                parent.append(node);
+                return node;
+            };
+            const form = add(dialog,'form');
+            add(form,'h2',title).id='ask-heading';
+            const close=add(form,'button','×');
+            close.type='button'; close.className='ask-close';close.setAttribute('aria-label','关闭');
+            if(message){
+                add(form,'p',message).id='ask-message';
+                dialog.setAttribute('aria-describedby','ask-message');
+            }
+            const inputs=fields.map(([label,value,mode])=>{
+                const item=add(form,'label',label);
+                const input=add(item,'input');
+                input.value=value||'';input.autocomplete='off';
+                if(mode==='url')input.inputMode='url';
+                if(mode==='width'||mode==='count'){
+                    input.inputMode='numeric';
+                    input.pattern=mode==='width'?'[1-9][0-9]{0,3}|10000':'[1-9][0-9]*';
+                    input.title=mode==='width'?'请输入 1 至 10000 的整数':'请输入正整数';
+                }
+                input.required=mode==='count'||mode==='name'||mode==='url';
+                if(mode==='name')input.pattern='.*\\S.*';
+                return input;
+            });
+            const buttons=add(form,'div');buttons.className='ask-actions';
+            const cancel=add(buttons,'button','取消');cancel.type='button';
+            const ok=add(buttons,'button',action);ok.type='submit';ok.className=danger?'ask-danger':'ask-primary';
+            let result=null;
+            form.onsubmit=e=>{e.preventDefault();result=inputs.map(input=>input.value);dialog.close()};
+            close.onclick=cancel.onclick=()=>dialog.close();
+            dialog.oncancel=e=>{e.preventDefault();dialog.close()};
+            dialog.onclose=()=>{dialog.remove();resolve(result)};
+            dialog.onpointerdown=e=>{e.stopPropagation();if(e.target===dialog)dialog.close()};
+            dialog.onclick=e=>e.stopPropagation();
+            dialog.onkeydown=e=>{
+                e.stopPropagation();
+                if(e.key==='Enter'&&e.isComposing)e.preventDefault();
+            };
+            document.body.append(dialog);
+            dialog.showModal();
+            const focus=inputs[0]||(danger?cancel:ok);
+            focus.focus({preventScroll:true});
+            if(inputs.length)focus.select();
+        });
+    }
+    async function askValue(question,value=''){
+        const opts=question.startsWith('新笔记本')?['重命名笔记本','旧链接将不再指向此笔记。','新名称','name','保存']:
+          question.startsWith('显示名称')?['修改文件名','原有直链保持不变。','显示名称','name','保存']:
+          question.startsWith('输入已有')?['移动到文件夹','输入已有或新文件夹名称，留空移回根目录。','文件夹','','移动']:
+          question.startsWith('图片宽度')?['调整图片宽度','留空使用自动宽度，保留图片比例。','像素（1–10000）','width','应用']:
+          question.startsWith('保留最近')?['清理历史版本','保留最新的版本，其余版本将进入清理确认。','保留版本数','count','下一步']:
+          ['清理访问日志',question,'保留天数','count','下一步'];
+        const result=await askPanel(opts[0],opts[1],[[opts[2],value,opts[3]]],opts[4]);
+        return result===null?null:result[0];
+    }
+    async function askDecision(message){
+        const danger=/^(永久删除|删除|移入|移至|重置|清空)/.test(message);
+        const action=message.startsWith('永久删除')?'永久删除':message.startsWith('删除')?'删除':/^移[入至]/.test(message)?'移入回收站':message.startsWith('重置')?'重置设置':message.startsWith('清空')?'新建笔记':/^(恢复|将此版本)/.test(message)?'恢复':'保存设置';
+        return (await askPanel(action,message,[],action,danger))!==null;
+    }
+
+    async function resetSettings() {
+        if (!await askDecision('重置会清空本页使用的本地设置：\n\n' +
             '· 笔记本 / 用户\n' +
             '· 历史条数、目录展开状态\n' +
             '· 纸张宽度、侧栏宽度\n' +
@@ -4530,7 +4616,7 @@
         openLinkDialog(null);
     }
 
-    function insertImage() {
+    async function insertImage() {
         if (isReadOnly()) return;
         if (!rawMode) {
             var selection = window.getSelection();
@@ -4538,14 +4624,10 @@
                 toast('请在代码之外的正文段落插入图片'); return;
             }
         }
-        var src = window.prompt('输入图片地址', 'https://');
-        if (src === null) return;
-        var safe = safeHref(src);
+        var fields = await askPanel('插入图片','', [['图片地址','https://','url'],['图片说明（可选）',''],['图片宽度（可选，1–10000 像素）','','width']], '插入');
+        if (!fields || isReadOnly()) return;
+        var safe = safeHref(fields[0].trim()), alt = fields[1], width = fields[2];
         if (!safe) { toast('图片地址请使用 http、https 或站内地址', true); return; }
-        var alt = window.prompt('图片说明（可选）', '');
-        if (alt === null) return;
-        var width = askImageWidth('');
-        if (width === null) return;
         if (rawMode) insertMarkdownSnippet('![' + escapeMdLinkText(alt) + '](' + escapeMdLinkUrl(safe) + ')' + (width ? '{width=' + width + '}' : ''));
         else {
             restoreEditorSelection(); editor.focus();
@@ -4568,8 +4650,8 @@
     var selectedNoteImage = null;
     var imageSequence = 0;
 
-    function askImageWidth(current) {
-        var answer = window.prompt('图片宽度（像素，1–10000）；留空为自动，保持原图比例', current || '');
+    async function askImageWidth(current) {
+        var answer = await askValue('图片宽度（像素，1–10000）；留空为自动，保持原图比例', current || '');
         if (answer === null) return null;
         answer = answer.trim();
         if (!answer) return '';
@@ -4612,13 +4694,13 @@
             '<button type="button" data-image-action="auto" title="恢复自动宽度">自动</button>' +
             '<button type="button" data-image-action="close" aria-label="关闭图片设置">×</button>';
         imageBar.addEventListener('mousedown', function (e) { e.preventDefault(); });
-        imageBar.addEventListener('click', function (e) {
+        imageBar.addEventListener('click', async function (e) {
             if (isReadOnly()) { hideImageBar(); return; }
             var button = e.target.closest('button');
             if (!button) return;
             if (button.dataset.imageAction === 'close') { hideImageBar(); editor.focus(); return; }
             if (!selectedNoteImage || !editor.contains(selectedNoteImage)) { hideImageBar(); return; }
-            var width = button.dataset.imageAction === 'auto' ? '' : askImageWidth(imageWidth(selectedNoteImage.getAttribute('width')));
+            var width = button.dataset.imageAction === 'auto' ? '' : await askImageWidth(imageWidth(selectedNoteImage.getAttribute('width')));
             if (width !== null) setNoteImageWidth(width);
         });
         document.body.appendChild(imageBar);
@@ -5798,9 +5880,9 @@
         }
     }
 
-    function startNewNote() {
+    async function startNewNote() {
         if (isReadOnly()) return;
-        if (currentMd().trim() && !window.confirm('清空编辑器，开始写一条新笔记？（未保存的改动会丢失）')) return;
+        if (currentMd().trim() && !await askDecision('清空编辑器，开始写一条新笔记？（未保存的改动会丢失）')) return;
         stopAudioPlayback();
         lastEditorRange = null;
         hideImageBar();

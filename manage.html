@@ -440,7 +440,23 @@
         height: 128px;
       }
     }
-  </style>
+  dialog.note-ask{position:fixed;inset:0;margin:auto;padding:0;width:min(424px,calc(100vw - 32px));max-width:none;max-height:90dvh;border:1px solid #373c42;border-radius:18px;background:#191b1f;color:#eef2f4;box-shadow:0 24px 90px #0009;font:14px/1.6 system-ui;text-align:left;--ask:#ace5ca}
+dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
+.note-ask form{padding:24px;position:relative;margin:0}
+.note-ask h2{color:inherit;font:600 19px/1.5 system-ui;margin:0 30px 12px 0}
+.note-ask p{white-space:pre-line;overflow-wrap:anywhere;color:#b5bdc6;margin:0 0 18px;font:inherit}
+.note-ask label{display:block;font:13px/1.65 system-ui;color:#bdc6cd;margin-top:14px}
+.note-ask input{box-sizing:border-box;display:block;width:100%;margin:6px 0 0;border-radius:10px;border:1px solid #454a50;padding:10px 12px;background:#101214;color:#f1f4f7;font:16px/1.45 system-ui}
+.note-ask input::selection{background:#427162;color:white}
+.note-ask input:focus,.note-ask button:focus-visible{outline:2px solid var(--ask);outline-offset:2px}
+.note-ask .ask-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
+.note-ask button{cursor:pointer;font:500 14px/1.5 system-ui;padding:9px 17px;border:1px solid #40454a;border-radius:10px;background:#24272c;color:#e0e5e8}
+.note-ask button:hover{filter:brightness(1.15)}
+.note-ask .ask-primary{background:var(--ask);color:#0d211b;border-color:transparent}
+.note-ask .ask-danger{background:#ffaca5;color:#41130f;border-color:transparent}
+.note-ask .ask-close{position:absolute;top:18px;right:17px;width:32px;height:32px;padding:0;font-size:22px;color:#a9adb3;background:none;border:none}
+.note-ask .ask-close:hover{background:#ffffff0d}
+</style>
   <aside>
     <a href="/">←　Note</a>
     <nav id="nav"></nav>
@@ -742,6 +758,76 @@
       el(d, "small", sub);
       return r;
     }
+    function askPanel(title, message, fields = [], action = '确定', danger = false) {
+        return new Promise(resolve => {
+            const dialog = document.createElement('dialog');
+            dialog.className = 'note-ask';
+            dialog.setAttribute('aria-labelledby','ask-heading');
+            const add = (parent, tag, text) => {
+                const node = document.createElement(tag);
+                if (text) node.textContent = text;
+                parent.append(node);
+                return node;
+            };
+            const form = add(dialog,'form');
+            add(form,'h2',title).id='ask-heading';
+            const close=add(form,'button','×');
+            close.type='button'; close.className='ask-close';close.setAttribute('aria-label','关闭');
+            if(message){
+                add(form,'p',message).id='ask-message';
+                dialog.setAttribute('aria-describedby','ask-message');
+            }
+            const inputs=fields.map(([label,value,mode])=>{
+                const item=add(form,'label',label);
+                const input=add(item,'input');
+                input.value=value||'';input.autocomplete='off';
+                if(mode==='url')input.inputMode='url';
+                if(mode==='width'||mode==='count'){
+                    input.inputMode='numeric';
+                    input.pattern=mode==='width'?'[1-9][0-9]{0,3}|10000':'[1-9][0-9]*';
+                    input.title=mode==='width'?'请输入 1 至 10000 的整数':'请输入正整数';
+                }
+                input.required=mode==='count'||mode==='name'||mode==='url';
+                if(mode==='name')input.pattern='.*\\S.*';
+                return input;
+            });
+            const buttons=add(form,'div');buttons.className='ask-actions';
+            const cancel=add(buttons,'button','取消');cancel.type='button';
+            const ok=add(buttons,'button',action);ok.type='submit';ok.className=danger?'ask-danger':'ask-primary';
+            let result=null;
+            form.onsubmit=e=>{e.preventDefault();result=inputs.map(input=>input.value);dialog.close()};
+            close.onclick=cancel.onclick=()=>dialog.close();
+            dialog.oncancel=e=>{e.preventDefault();dialog.close()};
+            dialog.onclose=()=>{dialog.remove();resolve(result)};
+            dialog.onpointerdown=e=>{e.stopPropagation();if(e.target===dialog)dialog.close()};
+            dialog.onclick=e=>e.stopPropagation();
+            dialog.onkeydown=e=>{
+                e.stopPropagation();
+                if(e.key==='Enter'&&e.isComposing)e.preventDefault();
+            };
+            document.body.append(dialog);
+            dialog.showModal();
+            const focus=inputs[0]||(danger?cancel:ok);
+            focus.focus({preventScroll:true});
+            if(inputs.length)focus.select();
+        });
+    }
+    async function askValue(question,value=''){
+        const opts=question.startsWith('新笔记本')?['重命名笔记本','旧链接将不再指向此笔记。','新名称','name','保存']:
+          question.startsWith('显示名称')?['修改文件名','原有直链保持不变。','显示名称','name','保存']:
+          question.startsWith('输入已有')?['移动到文件夹','输入已有或新文件夹名称，留空移回根目录。','文件夹','','移动']:
+          question.startsWith('图片宽度')?['调整图片宽度','留空使用自动宽度，保留图片比例。','像素（1–10000）','width','应用']:
+          question.startsWith('保留最近')?['清理历史版本','保留最新的版本，其余版本将进入清理确认。','保留版本数','count','下一步']:
+          ['清理访问日志',question,'保留天数','count','下一步'];
+        const result=await askPanel(opts[0],opts[1],[[opts[2],value,opts[3]]],opts[4]);
+        return result===null?null:result[0];
+    }
+    async function askDecision(message){
+        const danger=/^(永久删除|删除|移入|移至|重置|清空)/.test(message);
+        const action=message.startsWith('永久删除')?'永久删除':message.startsWith('删除')?'删除':/^移[入至]/.test(message)?'移入回收站':message.startsWith('重置')?'重置设置':message.startsWith('清空')?'新建笔记':/^(恢复|将此版本)/.test(message)?'恢复':'保存设置';
+        return (await askPanel(action,message,[],action,danger))!==null;
+    }
+
     function modal(t) {
       $("caption").textContent = t;
       B.replaceChildren();
@@ -1014,7 +1100,7 @@
     async function archive(arr) {
       if (
         !arr.length ||
-        !confirm(
+        !await askDecision(
           (extended ? "移入回收站，直链仍然有效" : "永久删除，相关直链将失效") +
             " · " +
             arr.length +
@@ -1131,7 +1217,7 @@
       if (extended)
         btn(a, "移动到文件夹", async () => {
           if (!selected.size) return notice("请先勾选文件");
-          const d = prompt("输入已有或新文件夹名称，留空移回根目录");
+          const d = await askValue("输入已有或新文件夹名称，留空移回根目录");
           if (d === null) return;
           for (const f of chosen()) await asset(f, title(f), d.trim());
           folder = d.trim();
@@ -1182,7 +1268,7 @@
           btn(r, "复制", () => copy(url(f)));
           if (extended)
             btn(r, "改名", async () => {
-              const n = prompt("显示名称（直链不变）", title(f));
+              const n = await askValue("显示名称（直链不变）", title(f));
               if (n?.trim()) {
                 await asset(f, n.trim(), meta[f.name]?.folder || "");
                 await reload();
@@ -1344,7 +1430,7 @@
       if (!key) throw Error("请先在设置中填写管理口令");
       if (
         !rows.length ||
-        !confirm(
+        !await askDecision(
           (extended ? "移至回收站" : "永久删除") +
             " · " +
             rows.length +
@@ -1432,7 +1518,7 @@
           });
           if (extended)
             btn(r, "重命名", async () => {
-              const n = prompt(
+              const n = await askValue(
                 "新笔记本名称，旧链接将不再指向此笔记",
                 b.conversation_id,
               );
@@ -1482,8 +1568,8 @@
           );
       });
       btn(tools, "删除所选", () => erase([...selected]), "danger");
-      btn(tools, "清理旧版", () => {
-        const n = Number(prompt("保留最近多少个版本？", "100"));
+      btn(tools, "清理旧版", async () => {
+        const n = Number(await askValue("保留最近多少个版本？", "100"));
         if (Number.isInteger(n) && n > 0) return erase(rows.slice(n));
       });
       let i = 0;
@@ -1509,7 +1595,7 @@
             save(b.conversation_id + "-" + m.id + ".md", raw(m)),
           );
           btn(r, "恢复", async () => {
-            if (confirm("将此版本追加为最新笔记？")) {
+            if (await askDecision("将此版本追加为最新笔记？")) {
               await api(rest + "messages", {
                 user_id: b.user_id,
                 conversation_id: b.conversation_id,
@@ -1652,7 +1738,7 @@
         actions,
         "清理日志",
         async () => {
-          const n = prompt(
+          const n = await askValue(
             "针对全部日志，按数据库写入时间保留最近几天？",
             "30",
           );
@@ -1812,7 +1898,7 @@
           r,
           "永久删除",
           async () => {
-            if (confirm("永久删除文件？所有引用将失效。")) {
+            if (await askDecision("永久删除文件？所有引用将失效。")) {
               await removeFile(f);
               await reload();
             }
@@ -1828,7 +1914,7 @@
           ["永久删除", false],
         ])
           btn(r, label, async () => {
-            if (confirm(label + "此记录？恢复将追加为最新版。")) {
+            if (await askDecision(label + "此记录？恢复将追加为最新版。")) {
               await api(
                 rest + "rpc/note_bin_finish",
                 { item: t.id, restore },
@@ -1884,7 +1970,7 @@
           btn(B, "保存", async () => {
             const [v, l, b] = fields.map((n) => Number(n.value));
             if (
-              confirm(
+              await askDecision(
                 "确认保存？回收站超过设定天数的记录将永久删除，0 代表关闭。",
               )
             ) {
