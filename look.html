@@ -169,7 +169,7 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
   <!-- 管理口令 -->
   <div class="card">
     <h2>管理口令</h2>
-    <p class="hint" style="margin-top:6px">删除操作会带 <code>x-admin-key</code> 请求头，数据库与存储桶的 delete 策略校验通过才放行。口令只保存在本浏览器 localStorage，不写进网页源码。</p>
+    <p class="hint" style="margin-top:6px">删除操作会带 <code>x-admin-key</code> 请求头，数据库与存储桶的 delete 策略校验通过才放行。口令只保存在当前标签页，不写进网页源码。</p>
     <div class="field">
       <input type="password" id="adminKey" autocomplete="off" placeholder="输入在 SQL 里设置的管理口令">
       <button type="button" class="primary" id="saveKey">保存口令</button>
@@ -207,12 +207,12 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
   <div class="card">
     <div class="row">
       <h2>笔记记录管理 · <code>messages</code> 表</h2>
-      <span class="meta spacer" id="msgMeta"></span>
+      <button id="prevPage">上一页</button><span id="pageNum"></span><button id="nextPage">下一页</button><span class="meta spacer" id="msgMeta"></span>
     </div>
     <div class="chips" id="msgFilters"></div>
     <div class="row" style="margin-top:10px">
       <label class="meta" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-        <input type="checkbox" id="selAllMsgs"> 全选当前列表
+        <input type="checkbox" id="selAllMsgs"> 全选本页筛选结果
       </label>
       <button type="button" class="danger" id="delMsgs" disabled>删除选中</button>
     </div>
@@ -257,7 +257,8 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
     maxFile: 50 * 1024 * 1024
   };
   var NL = '\u2028', SP = '\u2002', TB = '\u2003';
-  var MSG_LIMIT = 500;
+  try { localStorage.removeItem(KEY_LS); } catch (_) {}
+  var MSG_LIMIT = 100, cursors = [null], morePages = false;
 
   var $ = function (id) { return document.getElementById(id); };
   var state = {
@@ -266,7 +267,7 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
     files: [],
     msgs: [],
     channel: '',
-    key: localStorage.getItem(KEY_LS) || '',
+    key: sessionStorage.getItem(KEY_LS) || '',
     selFiles: {},
     selMsgs: {},
     msgFiltered: []
@@ -314,11 +315,13 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
   }
 
   function decodeNl(s) {
+    var tag = '\u001eMarkdown/2\n';
+    if (typeof s === 'string' && s.startsWith(tag)) return s.slice(tag.length);
     return String(s == null ? '' : s)
       .split(NL).join('\n')
       .split(TB).join('\t')
       .split(SP).join(' ')
-      .split('&lt;br&gt;').join('<br>');
+      .split('&amp;lt;br&amp;gt;').join('<br>');
   }
 
   function oneLine(s, max) {
@@ -387,8 +390,8 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
     return out;
   }
 
-  async function fetchMessages() {
-    var url = SUPABASE_URL + '/rest/v1/messages?select=id,user_id,conversation_id,role,content,create_time&order=create_time.desc&limit=' + MSG_LIMIT;
+  async function fetchMessages(cursor) {
+    var url = SUPABASE_URL + '/rest/v1/messages?select=id,user_id,conversation_id,role,content,create_time&order=id.desc&limit=' + (MSG_LIMIT+1) + (cursor ? '&id=lt.' + cursor : '');
     var res = await fetch(url, { headers: apiHeaders() });
     var text = await res.text();
     if (!res.ok) throw new Error('笔记记录 HTTP ' + res.status + '：' + text.slice(0, 200));
@@ -633,9 +636,7 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
 
     var totalBytes = 0;
     list.forEach(function (m) { totalBytes += utf8Bytes(m.content); });
-    var more = state.stats && Number(state.stats.notes_rows) > state.msgs.length
-      ? '（表内共 ' + state.stats.notes_rows + ' 条，本页显示最近 ' + state.msgs.length + ' 条）'
-      : '';
+    var more = state.statsRpc ? ' · 共 ' + state.stats.notes_rows + ' 条' : '';
     $('msgMeta').textContent = '当前 ' + list.length + ' 条 · ' + fmtSize(totalBytes) + more;
     $('msgsEmpty').hidden = list.length > 0;
 
@@ -790,13 +791,42 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
 
   /* ---------- 主流程 ---------- */
 
+  function setPage(rows) {
+    morePages = rows.length > MSG_LIMIT;
+    state.msgs = rows.slice(0,MSG_LIMIT);
+    state.selMsgs = {};
+    state.channel = '';
+    $('selAllMsgs').checked = false;
+    $('pageNum').textContent = '第 ' + cursors.length + ' 页';
+    $('prevPage').disabled = cursors.length === 1;
+    $('nextPage').disabled = !morePages;
+  }
+  var fetchVersion = 0;
+  async function turnPage(forward) {
+    var version = ++fetchVersion;
+    var stack = cursors.slice();
+    if (forward) stack.push(state.msgs[state.msgs.length-1].id);
+    else stack.pop();
+    try {
+      var rows = await fetchMessages(stack[stack.length-1]);
+      if (version !== fetchVersion) return;
+      cursors = stack;
+      setPage(rows);
+      renderMsgFilters();
+      renderMessages();
+    } catch(e) { alert(e.message); }
+  }
+  $('prevPage').onclick = function(){ turnPage(false); };
+  $('nextPage').onclick = function(){ turnPage(true); };
   async function refreshAll() {
+    var version = ++fetchVersion;
     $('refreshStats').disabled = true;
     $('refreshFiles').disabled = true;
     try {
       var results = await Promise.all([listAllFiles(), fetchMessages()]);
+      if (version !== fetchVersion) return;
       state.files = results[0];
-      state.msgs = results[1];
+      cursors = [null]; setPage(results[1]);
 
       var rpc = await fetchRpcStats();
       if (rpc && typeof rpc === 'object') {
@@ -825,19 +855,19 @@ grant execute on function public.look_stats() to anon, authenticated;</pre>
   function renderKeyState() {
     var has = !!state.key;
     $('adminKey').value = state.key;
-    setStatus('keyStatus', has ? '口令已保存在本浏览器，可用于删除操作。' : '尚未设置口令：可以查看，不能删除。', has ? 'ok' : 'info');
+    setStatus('keyStatus', has ? '口令已保存在当前标签页，可用于删除操作。' : '尚未设置口令：可以查看，不能删除。', has ? 'ok' : 'info');
   }
 
   $('saveKey').addEventListener('click', function () {
     var v = $('adminKey').value.trim();
     if (!v) { setStatus('keyStatus', '口令不能为空', 'err'); return; }
     state.key = v;
-    localStorage.setItem(KEY_LS, v);
+    sessionStorage.setItem(KEY_LS, v);
     renderKeyState();
   });
   $('clearKey').addEventListener('click', function () {
     state.key = '';
-    localStorage.removeItem(KEY_LS);
+    sessionStorage.removeItem(KEY_LS);
     renderKeyState();
   });
   $('adminKey').addEventListener('keydown', function (e) {

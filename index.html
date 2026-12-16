@@ -1253,27 +1253,13 @@
 (function () {
     'use strict';
 
-    var MAX_MESSAGES = 50;          // get/message 的接口最大值
+    var MAX_MESSAGES = 50;          // 历史窗口上限
     var DEFAULT_HISTORY_LIMIT = 10;
-    // 访问记录：写死在独立会话里，和笔记完全隔离（不占笔记本的 50 条额度）。
-    // 因为 MemOS 没有「修改消息」接口，"追加"只能做成「读回最新一条 → 末尾加一行 → 整条重新写成一条新消息」。
-    // 🔑 2026-10-14 改为「单条滚动」：不再分片，永远只维护一条消息，超过上限就从**头部丢掉最老的**。
-    //   为什么废掉分片：片长 100 + 读取窗口 50 条时，保留量会在 50~149 之间锯齿波动
-    //   —— 老片只靠"它自己的最后一条"占 1 个窗口位存活，新片涨到第 50 行时老片 100 行整段被挤出去。
-    //   滚动方案保留量恒定 = LOG_MAX 行，而且读回只需要最新 1 条（它就装着全部历史）。
     var LOG_USER = '__log';
     var LOG_CONV = '__access';
-    // 保留行数上限（同时也是单条消息的容量上限）：单次写入量恒定，不会 O(N²)、也不撞单条 40k token 上限。
-    // ⚠️ 2026-10-14 从 200 降到 100 —— 加了 UA 原文等字段后一行涨到 ~300 字符，200 行就顶到 40k 上限了。
-    var LOG_MAX = 100;
-    // 上报只需要最新 1 条：滚动方案里最新那条就装着全部历史（此前要拉 50 条 = ~215KB，现在 ~28KB）。
-    var LOG_READ_TIP = 1;
-    // 开面板时多读几条：多标签页并发会各写一条，靠合并取并集才不会丢记录（代价很小，面板是手动开的）。
-    var LOG_READ_VIEW = 5;
-    var LOG_KEEP = LOG_MAX;         // 面板里默认显示最近多少行（滚动后最多也就这么多）
+    var LOG_MAX = 100, LOG_READ_VIEW = LOG_MAX, LOG_KEEP = LOG_MAX;
     var LOG_LINE = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: · (.*))?$/;
     var LOG_SEP = ' · ';
-    // MemOS 存储层会「洗」content（以下均实测确认）：
     //   1) \n / \r\n 被折叠成空格，<br> 被当标签删掉 → 多行 Markdown 被压成一行；
     //   2) 连续空格被折叠，**行首缩进被整段吃掉**（'    return x' → 'return x'）→ 对 Python 代码是致命的；
     //   3) \t 被吃掉，U+00A0(NBSP) 也被当空白处理掉；
@@ -1308,7 +1294,7 @@
     var editorMode = 'read'; // 每次打开默认只读；read → edit → raw → read
     var rawMode = false;     // 由 editorMode 派生，供 Markdown 原文相关逻辑使用
     var editorModeRevision = 0;
-    var lastSavedMd = null; // 最近一次成功写入 MemOS 的 markdown（null = 尚未与远端对齐）
+    var lastSavedMd = null; // 最近一次成功写入数据库 的 markdown（null = 尚未与远端对齐）
     var lastSavedIsBlankState = false;
     var historyNeedsSave = false; // 用户从历史选中的版本，按保存时重新追加为最新版本
     var lastSavedAt = 0;    // 最近一次成功保存的时间戳
@@ -2483,33 +2469,16 @@
 
     /* ================= 工具 ================= */
 
-    // MemOS 读回的 content 是一个「JSON 字符串字面量」：首尾带引号，内部的双引号和反斜杠
-    // 都被转义（写入 `AA"BB` 读回是 `"AA\"BB"`）。所以必须按 JSON 解码，
-    // 只剥首尾引号会留下 `\"`、`\\` 残渣。实测 JSON.parse 在引号/反斜杠/中文/emoji 下均正确。
-    function unquote(s) {
-        if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
-            try { return JSON.parse(s); } catch (e) { return s.substring(1, s.length - 1); }
-        }
-        return s;
-    }
-
-    // 存储层 <-> 显示层 的互转：换行、空格、制表符都要用替身字符（否则会被 MemOS 洗掉）
-    // 注意 nbsp 要先归一成普通空格，contenteditable 在 <p> 里打/粘的空格常是 U+00A0
-    function encodeNl(md) {
-        return String(md)
-            .replace(/\r\n?/g, '\n')
-            .replace(/\u00A0/g, ' ')
-            .replace(/<br\s*\/?>/gi, '&amp;lt;br&amp;gt;')   // 见上：多包一层实体，落库才是 &lt;br&gt;
-            .replace(/\t/g, TB)
-            .replace(/ /g, SP)
-            .replace(/\n/g, NL);
-    }
+    // 新记录保留原文，只有旧数据需要还原空白字符。
+    var RAW_TAG = '\u001eMarkdown/2\n';
+    function encodeNl(md) { return RAW_TAG + md; }
     function decodeNl(s) {
+        if (s.startsWith(RAW_TAG)) return s.slice(RAW_TAG.length);
         return String(s)
             .split(NL).join('\n')
             .split(TB).join('\t')
             .split(SP).join(' ')
-            .split('&lt;br&gt;').join('<br>');
+            .split('&amp;lt;br&amp;gt;').join('<br>');
     }
 
     var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -2613,12 +2582,12 @@
         var url, opts;
         if (path === '/get/message') {
             url = MESSAGES_API +
-                '?select=role,content,create_time' +
+                '?select=id,role,content,create_time' +
                 '&user_id=eq.' + encodeURIComponent(body.user_id) +
                 '&conversation_id=eq.' + encodeURIComponent(body.conversation_id) +
                 '&role=eq.user' +
-                '&order=create_time.desc' +
-                '&limit=' + Math.max(1, Math.min(MAX_MESSAGES, Number(body.message_limit_number) || 1));
+                '&order=id.desc' +
+                '&limit=' + Math.max(1, Math.min(body.user_id === LOG_USER ? LOG_MAX : MAX_MESSAGES, Number(body.message_limit_number) || 1));
             opts = { method: 'GET', headers: headers, keepalive: !!keepalive };
         } else if (path === '/add/message') {
             var rows = (body.messages || []).map(function (m) {
@@ -2626,8 +2595,7 @@
                     user_id: body.user_id,
                     conversation_id: body.conversation_id,
                     role: m.role || 'user',
-                    content: m.content == null ? '' : String(m.content),
-                    create_time: Date.now()
+                    content: m.content == null ? '' : String(m.content)
                 };
             });
             headers['Content-Type'] = 'application/json';
@@ -2645,7 +2613,7 @@
         if (path === '/add/message') return {};
         var list = await res.json();
         return { message_detail_list: (list || []).map(function (m) {
-            return { role: m.role, content: m.content, create_time: m.create_time };
+            return { id: m.id, role: m.role, content: m.content, create_time: m.create_time };
         }) };
     }
 
@@ -2691,14 +2659,9 @@
         notes = list
             .filter(function (m) { return m && m.role === 'user'; })
             .map(function (m) {
-                return { t: m.create_time, text: decodeNl(m.content == null ? '' : String(m.content)) };
+                return { id: m.id, t: m.create_time, text: decodeNl(m.content == null ? '' : String(m.content)) };
             });
-        // 不依赖接口返回数组的顺序；按消息时间升序，保证新写入的空白标记是最新状态。
-        notes.sort(function (a, b) {
-            var at = Number(a.t), bt = Number(b.t);
-            if (!isFinite(at) || !isFinite(bt)) return 0;
-            return at - bt;
-        });
+        notes.reverse(); // 数据库按 ID 倒序返回，编辑器最新版本在末尾。
         live = notes.filter(function (n) { return kindOf(n.text) === 'note'; });
         return true;
     }
@@ -2709,10 +2672,7 @@
         return callApi('/add/message', {
             user_id: b.user_id,
             conversation_id: b.conversation_id,
-            messages: [{ role: 'user', content: encodeNl(md) }],
-            async_mode: false,
-            // 空数组 = 不抽取任何种类的记忆（默认会抽 detail_factual/preference/skill/profile/event/tool_memory）
-            allow_memory_view: []
+            messages: [{ role: 'user', content: encodeNl(md) }]
         }, keepalive);
     }
 
@@ -2874,7 +2834,7 @@
     function logLinesOf(list) {
         var out = [];
         for (var i = 0; i < list.length; i++) {
-            var text = decodeNl(unquote(String(list[i].content == null ? '' : list[i].content)));
+            var text = decodeNl(String(list[i].content || ''));
             var rows = text.split('\n');
             for (var j = 0; j < rows.length; j++) {
                 var line = rows[j].replace(/\s+$/, '');
@@ -2884,8 +2844,6 @@
         return out;
     }
 
-    // 去重（按行内容）+ 按时间倒序。多标签页并发会各写一片，只取「最新一条」会丢记录，
-    // 取并集一定错不了 —— 内容天然是累积的。
     function mergeLogLines(list) {
         var src = logLinesOf(list), seen = {}, out = [];
         for (var i = 0; i < src.length; i++) {
@@ -2898,10 +2856,6 @@
         return out;
     }
 
-    function byCreateTime(a, b) { return Number(a.create_time || 0) - Number(b.create_time || 0); }
-
-    // 读访问记录。limit 由调用方决定：上报只要最新 1 条，开面板才多要几条。
-    // 不跟随设置里的「历史条数」—— 那是笔记本的。
     async function fetchLog(limit) {
         var data = await callApi('/get/message', {
             user_id: LOG_USER, conversation_id: LOG_CONV,
@@ -2917,22 +2871,12 @@
         var line = '';
         // visitLine 已把每一步都包了 try，这里再兜一层：取 UA 熵值等异步步骤失败也不能冒泡到 init
         try { line = await visitLine(Date.now()); } catch (e) { return; }
-        var list = [];
-        // 只拉最新 1 条：它就装着全部历史，下载量从 ~215KB 降到 ~28KB
-        try { list = await fetchLog(LOG_READ_TIP); } catch (e) { list = []; }
-        list.sort(byCreateTime);
-        var rows = list.length ? logLinesOf([list[list.length - 1]]) : [];
-        if (rows.indexOf(line) < 0) rows.push(line);
-        // 单条滚动：超上限就从头部丢掉最老的几行，保留量恒定，不会像分片那样在 50~149 之间锯齿
-        if (rows.length > LOG_MAX) rows = rows.slice(rows.length - LOG_MAX);
-        var payload = rows.join('\n');
+        if (!line) return;
         try {
             await callApi('/add/message', {
                 user_id: LOG_USER,
                 conversation_id: LOG_CONV,
-                messages: [{ role: 'user', content: encodeNl(payload) }],
-                async_mode: false,       // 累积写入必须确认上一次写成功，不能用异步
-                allow_memory_view: []    // 别给访客抽记忆、建画像
+                messages: [{ role: 'user', content: encodeNl(line) }]
             }, true);
         } catch (e) { /* 静默 */ }
     }
@@ -3330,7 +3274,7 @@
         editorLoadRevision++;
         selectedHistoryState = null;
         var blankState = md === EMPTY_STATE_MARKER;
-        md = blankState ? '' : normMd(md || '');
+        md = blankState ? '' : (md || '');
         editor.innerHTML = md ? md2html(md) : '';
         rawBox.value = md;
         lastSavedMd = md;
@@ -3338,6 +3282,7 @@
         historyNeedsSave = false;
         lastSavedAt = savedAt ? Number(savedAt) : 0;
         ensureTail();
+        renderedBaseline = html2md(editor);
         syncEditorModeUI();
         syncEmpty();
         syncTableBar();
@@ -3346,8 +3291,11 @@
         syncAudioPlayers();
     }
 
+    var renderedBaseline = null;
     function currentMd() {
-        return rawMode ? rawBox.value : html2md(editor);
+        if (rawMode) return rawBox.value;
+        var rendered = html2md(editor);
+        return rendered === renderedBaseline ? rawBox.value : rendered;
     }
 
     function isReadOnly() { return editorMode === 'read' || !notebookReady(); }
@@ -3431,7 +3379,7 @@
         var scrollTop = $('docWrap').scrollTop;
         // 只读与排版共用正文 DOM，切换时保留选区、内容及撤销记录。
         // 只有跨越原文边界才转换 Markdown，保存基线和待保存状态保持原值。
-        var md = sourceChanged ? normMd(currentMd()) : null;
+        var md = sourceChanged ? currentMd() : null;
         if (changed) {
             editorModeRevision++;
             editorHistoryGroup = '';
@@ -3445,7 +3393,7 @@
             lastEditorRange = null;
             rawBox.value = md;
             // 进入原文只切换视图；离开原文才更新正文，并保留同地址音乐的播放状态。
-            if (!rawMode) { renderEditorKeepingMusic(md); ensureTail(); }
+            if (!rawMode) { renderEditorKeepingMusic(md); ensureTail(); renderedBaseline = html2md(editor); }
         }
         syncEditorModeUI();
         syncEmpty();
@@ -3494,7 +3442,7 @@
                 if (!ok) return false;
                 var activeBook = book();
                 if (requestedRevision !== editorLoadRevision || requestedBook.user_id !== activeBook.user_id || requestedBook.conversation_id !== activeBook.conversation_id) return true;
-                var md = normMd(currentMd());
+                var md = currentMd();
                 if (md !== lastSavedMd || historyNeedsSave || (!md.trim() && !lastSavedIsBlankState)) return doSave(keepalive, deferRefresh);
                 return true;
             });
@@ -3512,7 +3460,7 @@
         saveTimer = null;
         var b = book();
         if (!b.user_id || !b.conversation_id) return false;
-        var md = normMd(currentMd());
+        var md = currentMd();
         var blankState = !md.trim();
         var revision = editorLoadRevision;
         if (md === lastSavedMd && (!blankState || lastSavedIsBlankState) && !historyNeedsSave) {
@@ -3545,7 +3493,7 @@
                         if (matchesSaved && isFinite(Number(latest.t)) && Number(latest.t) >= lastSavedAt) lastSavedAt = Number(latest.t);
                     } else if (selectedHistoryState) {
                         var selected = selectedHistoryState;
-                        loadedIdx = notes.findIndex(function (note) { return note.t === selected.t && note.text === selected.text; });
+                        loadedIdx = notes.findIndex(function (note) { return note.id === selected.id && note.text === selected.text; });
                     }
                     renderSide();
                 } catch (readError) {
@@ -3660,7 +3608,6 @@
         toast(blankState ? '已载入空白状态，点击保存可将它设为最新版本' : '已载入历史版本，点击保存可将它设为最新版本');
     }
 
-    // 「还原」= 把这一版重新发送一次，成为最新版本（MemOS 无法删改消息，只能追加）
     async function restoreNote(idx) {
         if (!notebookReady()) return;
         var context = notebookContext();
@@ -3698,7 +3645,6 @@
     /* ================= 动作 ================= */
 
     // 刷新时把服务器上「最新一条笔记」同步进编辑纸张。
-    // MemOS 的消息不可改，所以「刷新」唯一有意义的落点就是：让纸张跟上最新一版。
     // 返回：'synced' 已更新 / 'same' 本来就是最新 / 'dirty' 有未保存改动，不覆盖 / 'empty' 没有笔记
     function syncEditorFromServer() {
         var last = latestState();
