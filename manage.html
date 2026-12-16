@@ -305,6 +305,141 @@
         font-size: 17px;
       }
     }
+
+    .trend {
+      margin: 14px 0;
+    }
+    .trend .actions {
+      margin: 0 0 9px;
+    }
+    .trend .actions:last-child {
+      margin: 14px 0 0;
+    }
+    .trend button {
+      padding: 5px 10px;
+    }
+    .plot {
+      display: flex;
+      height: 165px;
+      margin-top: 28px;
+      background: repeating-linear-gradient(
+        to top,
+        #303338 0 1px,
+        transparent 1px 25%
+      );
+    }
+    .plot button {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: end;
+      background: none;
+    }
+    .plot i {
+      display: block;
+      width: 68%;
+      max-width: 54px;
+      position: relative;
+      background: #76bda3;
+      border-radius: 5px 5px 0 0;
+    }
+    .plot button:hover i,
+    .plot .picked i {
+      background: #c3ffe4;
+    }
+    .plot .picked {
+      background: #ffffff0b;
+    }
+    .plot span {
+      position: absolute;
+      top: -24px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-style: normal;
+      color: #d3efe3;
+      font-size: 12px;
+    }
+    .ticks,
+    .breakdown button {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .ticks {
+      margin-top: 5px;
+    }
+    .breakdown {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      margin-bottom: 24px;
+    }
+    .breakdown button {
+      background: linear-gradient(
+        to right,
+        #253b35 var(--pct),
+        transparent var(--pct)
+      );
+      margin-top: 9px;
+      width: 100%;
+      border: 0;
+      font-size: 13px;
+      padding: 4px 6px;
+    }
+    .breakdown button span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .breakdown button:hover {
+      outline: 1px solid #649b87;
+    }
+    .visit {
+      border-bottom: 1px solid #303237;
+      overflow-wrap: anywhere;
+    }
+    .visit summary {
+      padding: 13px 0;
+    }
+    .visit b {
+      color: #ddd;
+    }
+    .visit span,
+    .visit small {
+      margin-left: 18px;
+    }
+    .visit p {
+      padding: 8px 12px;
+      background: #181a1e;
+      border-radius: 8px;
+    }
+    .trend .grow {
+      flex-basis: 95px;
+    }
+    @media (max-width: 950px) {
+      .breakdown {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .breakdown article {
+        padding: 10px;
+      }
+      .visit span,
+      .visit small {
+        display: block;
+        margin-left: 17px;
+      }
+      .trend {
+        padding: 12px;
+      }
+      .trend button {
+        padding: 5px 7px;
+      }
+      .plot {
+        height: 128px;
+      }
+    }
   </style>
   <aside>
     <a href="/">←　Note</a>
@@ -749,7 +884,7 @@
         ? location.hash.slice(1)
         : "home";
       $("heading").textContent = tabs[tab][0];
-      $("queue").hidden = tab === "trash";
+      $("queue").hidden = tab === "trash" || tab === "logs";
       for (const k in tabs) $("tab-" + k).classList.toggle("on", tab === k);
       V.replaceChildren();
       const p = box(V, "panel");
@@ -1392,60 +1527,135 @@
       draw();
     }
     function logLines(rows) {
-      return [
-        ...new Set(
-          rows
-            .flatMap((r) => raw(r).split("\n"))
-            .filter((l) => /^\d{4}-\d\d-\d\d /.test(l)),
-        ),
-      ]
+      const old = new Set(),
+        events = [];
+      for (const r of rows) {
+        const text = raw(r);
+        for (const line of text.split("\n")) {
+          if (!/^\d{4}-\d\d-\d\d /.test(line)) continue;
+          if (r.content.startsWith(tag)) events.push(line);
+          else old.add(line);
+        }
+      }
+      return events
+        .concat([...old])
         .sort()
         .reverse();
     }
+    function visit(line) {
+      const parts = line.split(" · "),
+        ua = parts.find((s) => s.startsWith("UA ")) || "";
+      const browser = /HeadlessChrome/i.test(ua)
+        ? "自动化浏览器"
+        : /Edg(?:A|iOS)?\//.test(ua)
+          ? "Edge"
+          : /OPR\//.test(ua)
+            ? "Opera"
+            : (parts[1] || "未知").replace(/\s+\d.*$/, "");
+      const os = (parts[2] || "未知").replace(/\s+\d.*$/, "");
+      let note = parts.find((s) => s.startsWith("笔记="))?.slice(3) || "未标记";
+      try {
+        note = decodeURIComponent(note);
+      } catch {}
+      const source =
+        parts
+          .find((s) => s.startsWith("来自 ") || s === "直接打开")
+          ?.replace(/^来自 /, "")
+          .split("/")[0] || "未知";
+      return { line, date: line.slice(0, 10), browser, os, note, source };
+    }
     async function logs(p) {
       const rows = await all(logBook),
-        lines = logLines(rows),
-        counter = new Map();
-      for (const l of lines) {
-        const field = l.split(" · ").find((x) => x.startsWith("笔记="));
-        if (field) {
-          let k = field.slice(3);
-          try {
-            k = decodeURIComponent(k);
-          } catch {}
-          counter.set(k, (counter.get(k) || 0) + 1);
-        }
+        events = logLines(rows).map(visit);
+      const tools = box(p),
+        q = search(tools, () => draw()),
+        filters = {};
+      q.placeholder = "搜索访问记录";
+      const fields = {
+        browser: "浏览器",
+        os: "系统",
+        note: "笔记本",
+        source: "来源",
+      };
+      for (const [k, label] of Object.entries(fields)) {
+        const sel = (filters[k] = el(tools, "select"));
+        sel.add(new Option("全部" + label, ""));
+        sel.setAttribute("aria-label", label);
+        for (const val of new Set(events.map((e) => e[k])))
+          sel.add(new Option(val, val));
+        sel.onchange = () => draw();
       }
-      if (counter.size)
-        el(
-          p,
-          "p",
-          Array.from(counter, ([n, c]) => n + " · " + c + " 次").join("　"),
-        );
-      const a = box(p),
-        q = search(a, draw),
-        date = el(a, "input"),
-        summary = el(p, "p"),
-        list = box(p, "panel");
+      const cards = box(p, "cards"),
+        panel = el(p, "article", "", "trend"),
+        head = box(panel);
+      el(head, "b", "每日访问", "grow");
+      let span = 7,
+        page = 0,
+        visible = [],
+        focus = "",
+        end = day(Date.now());
+      const periods = [7, 30, 90].map((n) =>
+        btn(head, n + " 天", () => {
+          span = n;
+          draw();
+        }),
+      );
+      const hint = el(panel, "small"),
+        plot = box(panel, "plot"),
+        ticks = box(panel, "ticks"),
+        foot = box(panel);
+      const date = el(foot, "input");
       date.type = "date";
-      date.onchange = draw;
-      let visible = [],
-        page = 0;
-      btn(a, "导出 CSV", () =>
+      date.title = "查看所选日期及之前的趋势";
+      date.setAttribute("aria-label", "截止日期");
+      date.value = end;
+      date.onchange = () => {
+        end = date.value || day(Date.now());
+        date.value = end;
+        draw();
+      };
+      btn(foot, "重置", () => {
+        q.value = "";
+        for (const s of Object.values(filters)) s.value = "";
+        date.value = end = day(Date.now());
+        focus = "";
+        span = 7;
+        draw();
+      });
+      const breakdown = box(p, "breakdown"),
+        actions = box(p),
+        summary = el(actions, "b", "", "grow");
+      const clear = btn(actions, "查看整个时段", () => {
+        focus = "";
+        draw(true);
+      });
+      btn(actions, "导出 CSV", () =>
         save(
-          "visits.csv",
-          "\ufeff" +
+          "visits-" + end + ".csv",
+          "\ufeff时间,浏览器,系统,笔记本,来源,详细记录\r\n" +
             visible
-              .map((l) => '"' + l.replaceAll('"', '""') + '"')
+              .map((e) =>
+                [e.line.slice(0, 19), e.browser, e.os, e.note, e.source, e.line]
+                  .map(
+                    (v) =>
+                      '"' +
+                      v.replace(/^([=+@-])/, "'$1").replaceAll('"', '""') +
+                      '"',
+                  )
+                  .join(","),
+              )
               .join("\r\n"),
           "text/csv",
         ),
       );
       btn(
-        a,
+        actions,
         "清理日志",
         async () => {
-          const n = prompt("按数据库写入时间保留最近几天？", "30");
+          const n = prompt(
+            "针对全部日志，按数据库写入时间保留最近几天？",
+            "30",
+          );
           if (n && /^\d+$/.test(n))
             await erase(
               rows.filter(
@@ -1456,47 +1666,135 @@
         },
         "danger",
       );
-      const controls = box(p),
-        prev = btn(controls, "上一页", () => {
+      const list = box(p, "panel"),
+        paging = box(p),
+        prev = btn(paging, "上一页", () => {
           page--;
           paint();
         }),
-        next = btn(controls, "下一页", () => {
+        next = btn(paging, "下一页", () => {
           page++;
           paint();
         });
-      function draw() {
+      function draw(keep = false) {
+        if (!keep) focus = "";
         page = 0;
-        visible = lines.filter(
-          (l) =>
-            l.startsWith(date.value) &&
-            l.toLowerCase().includes(q.value.toLowerCase()),
+        const base = events.filter(
+          (e) =>
+            e.line.toLowerCase().includes(q.value.trim().toLowerCase()) &&
+            Object.entries(filters).every(
+              ([k, s]) => !s.value || s.value === e[k],
+            ),
         );
+        const days = Array.from({ length: span }, (_, i) => {
+          const d = new Date(end + "T12:00:00");
+          d.setDate(d.getDate() + i - span + 1);
+          return day(d);
+        });
+        const matches = base.filter((e) => e.date >= days[0] && e.date <= end);
+        const counts = new Map(days.map((d) => [d, 0]));
+        for (const e of matches)
+          counts.set(e.date, (counts.get(e.date) || 0) + 1);
+        const peak = Math.max(...counts.values()),
+          peakDay = days.find((d) => counts.get(d) === peak);
+        periods.forEach((b, i) =>
+          b.classList.toggle("on", [7, 30, 90][i] === span),
+        );
+        cards.replaceChildren();
+        card(
+          cards,
+          "时段访问",
+          matches.length + " 次",
+          days[0].slice(5) + " 至 " + end.slice(5),
+        );
+        card(
+          cards,
+          "日均访问",
+          (matches.length / span).toFixed(1) + " 次",
+          "含零访问日",
+        );
+        card(cards, "单日峰值", peak + " 次", peak ? peakDay : "暂无记录");
+        card(
+          cards,
+          "有访问的天数",
+          days.filter((d) => counts.get(d)).length + " 天",
+          "共 " + span + " 天",
+        );
+        plot.replaceChildren();
+        ticks.replaceChildren();
+        const label = (d) => d + " · " + counts.get(d) + " 次";
+        const reset = () =>
+          (hint.textContent = focus
+            ? label(focus)
+            : "按日志日期统计 · 点击柱形查看当天明细");
+        reset();
+        plot.onmouseleave = reset;
+        days.forEach((d, i) => {
+          const n = counts.get(d),
+            b = btn(
+              plot,
+              "",
+              () => {
+                focus = focus === d ? "" : d;
+                draw(true);
+              },
+              focus === d ? "picked" : "",
+            );
+          b.title = label(d);
+          b.setAttribute("aria-label", label(d));
+          b.onfocus = b.onmouseenter = () => (hint.textContent = label(d));
+          const bar = el(b, "i");
+          bar.style.height = n ? Math.max(3, (100 * n) / peak) + "%" : "2px";
+          if (!n) bar.style.background = "#40444b";
+          if (span === 7 || (n && d === peakDay)) el(bar, "span", n);
+          if (i === 0 || i === span - 1 || i === Math.floor(span / 2))
+            el(ticks, "small", d.slice(5));
+        });
+        visible = focus ? matches.filter((e) => e.date === focus) : matches;
+        clear.hidden = !focus;
+        breakdown.replaceChildren();
+        for (const [k, labelText] of Object.entries(fields)) {
+          const a = el(breakdown, "article");
+          el(a, "b", labelText);
+          const totals = new Map();
+          for (const e of visible)
+            totals.set(e[k], (totals.get(e[k]) || 0) + 1);
+          for (const [v, n] of [...totals]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 4)) {
+            const b = btn(a, "", () => {
+              filters[k].value = filters[k].value === v ? "" : v;
+              draw(true);
+            });
+            el(b, "span", v);
+            el(b, "small", n + " 次");
+            b.title = v;
+            b.style.setProperty("--pct", (100 * n) / visible.length + "%");
+          }
+          if (!visible.length) el(a, "p", "—");
+        }
         paint();
       }
       function paint() {
-        list.replaceChildren();
         summary.textContent =
+          (focus || "访问明细") +
+          " · " +
           visible.length +
-          " 条访问 · 第 " +
-          (page + 1) +
-          " 页 · " +
-          [
-            "Chrome",
-            "Safari",
-            "Firefox",
-            "Edge",
-            "Windows",
-            "Android",
-            "iPhone",
-          ]
-            .map((k) => k + " " + visible.filter((l) => l.includes(k)).length)
-            .join(" / ") +
-          " （关键词统计）";
-        for (const l of visible.slice(page * 50, page * 50 + 50))
-          row(list, l.slice(0, 19), l.slice(19));
-        prev.hidden = page < 1;
+          " 次" +
+          (visible.length > 50 ? " · 第 " + (page + 1) + " 页" : "");
+        list.replaceChildren();
+        prev.hidden = page === 0;
         next.hidden = (page + 1) * 50 >= visible.length;
+        if (!visible.length)
+          el(list, "p", "没有匹配的访问记录，试试更改日期或重置筛选。");
+        for (const e of visible.slice(page * 50, page * 50 + 50)) {
+          const d = el(list, "details", "", "visit"),
+            s = el(d, "summary");
+          el(s, "b", e.line.slice(0, 19));
+          el(s, "span", e.browser + " · " + e.os);
+          el(s, "small", e.note + " · " + e.source);
+          el(d, "p", e.line);
+        }
       }
       draw();
     }
