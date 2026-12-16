@@ -2029,7 +2029,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     p.replaceChildren();
     avatar(p, r);
     const h = div(p, "grow");
-    el(h, "h2", "cut", title(r)+(aiState?.enabled&&!aiState.direct?"  ·  ✦ 小沐":""));
+    el(h, "h2", "cut", title(r)+(aiState?.running&&aiState.enabled&&!aiState.direct?"  ·  ✦ 小沐":""));
     div(
       h,
       "muted cut",
@@ -2053,8 +2053,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
  const res=await api.rpc("ch_ai_config",{r:id});
  if(room!==id||res.error)return;
  aiState=res.data;
- aiBtn.style.background=aiState.enabled?"#647bfb22":"";
- aiBtn.title=aiState.enabled?"小沐已启用 · 点击设置":"启用小沐";
+ aiBtn.style.background=aiState.enabled&&aiState.running?"#647bfb22":"";
+ aiBtn.title=!aiState.running?"小沐已暂停":aiState.enabled?"小沐已启用 · 点击设置":"启用小沐";
  header()
  }
  const pendingDrafts = new Map();
@@ -3293,7 +3293,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const list = div(p, "");
     function draw() {
       list.replaceChildren();
-      if(mention&&aiState?.enabled&&!aiState.direct&&"小沐 memos ai".includes(q.value.trim().toLowerCase()))btn(list,"✦ 小沐 · AI",()=>{close();insert("@小沐 ")},"sub");
+      if(mention&&aiState?.running&&aiState.enabled&&!aiState.direct&&"小沐 memos ai".includes(q.value.trim().toLowerCase()))btn(list,"✦ 小沐 · AI",()=>{close();insert("@小沐 ")},"sub");
       for (const m of group(r.id)) {
         const id = m.person;
         if (!nick(id).includes(q.value)) continue;
@@ -3461,11 +3461,11 @@ async function botPanel(r){
  const note=t=>{const a=document.createElement('div');a.className=admin?'muted':'hint';a.style.cssText='font-size:13px;line-height:1.65;overflow-wrap:anywhere';a.textContent=t;p.append(a);return a};
  const modes={mention:"仅 @ 或引用回复",keyword:"关键词、@ 或引用",smart:"智能判断是否参与",all:"自动回复每条消息"};
  note((cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
- if(!admin&&cfg.enabled){
+ if(!cfg.running)note('小沐已由后台全局暂停。');if(!admin&&cfg.enabled){
  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
  for(const t of ['@小沐',...(cfg.tools?['/搜索','/画图','/识图']:[]),'/帮助']){
  btn(bar,t,()=>{if(room!==r.id)return;close();draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
- if(cfg.tools)note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。")
+ if(cfg.tools&&cfg.auto)note("可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。");if(cfg.tools)note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。")
  }
  if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
  note(privatePair?'双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。':'触发后，消息及设定范围内的近期对话会交给 MemOS 处理。开启工具后，搜索词和图片会发给对应服务。');

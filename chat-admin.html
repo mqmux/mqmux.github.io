@@ -548,6 +548,117 @@
           padding: 7px 10px;
         }
       }
+
+      .ai-list {
+        max-height: 355px;
+        overflow: auto;
+      }
+      .ai-list > .row {
+        border-top: 1px solid var(--edge);
+        padding: 12px 0;
+      }
+      aside {
+        overflow-y: auto;
+      }
+      #view,
+      .stack {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      @media (max-width: 760px) {
+        aside {
+          grid-template-columns: minmax(0, 1fr) auto;
+          padding: 12px 14px 10px;
+          gap: 12px;
+          overflow: visible;
+        }
+        aside .brand {
+          padding: 0;
+          font-size: 16px;
+          gap: 8px;
+        }
+        aside .logo {
+          height: 28px;
+          width: 28px;
+          border-radius: 8px;
+        }
+        #exit {
+          font-size: 12px;
+          padding: 6px 10px;
+        }
+        #nav {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 5px;
+          overflow: visible;
+        }
+        #nav button {
+          justify-content: center;
+          padding: 0;
+          gap: 4px;
+          min-height: 41px;
+          font-size: clamp(12px, 3.2vw, 14px);
+          border-radius: 8px;
+          background: #191c24;
+        }
+        #nav button.on {
+          background: #273556;
+          color: #bdd0ff;
+          box-shadow: inset 0 0 0 1px #425986;
+        }
+        #nav svg {
+          width: 14px;
+          height: 14px;
+        }
+        main header {
+          align-items: center;
+          flex-wrap: nowrap;
+          margin-bottom: 14px;
+        }
+        main header .grow {
+          flex: 1;
+        }
+        header small {
+          font-size: 11px;
+        }
+        #range {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          align-items: center;
+        }
+        #range input[type="date"] {
+          width: 100%;
+          font-size: 12px;
+        }
+        #range {
+          grid-template-columns: 1fr auto 1fr;
+          text-align: center;
+        }
+        #range [data-days] {
+          min-width: 58px;
+        }
+        #filters > * {
+          flex: 1 1 40%;
+          min-width: 0;
+          max-width: none;
+        }
+        #filters select {
+          max-width: none;
+          flex: 1 1 40%;
+        }
+        .row input,
+        .row select {
+          max-width: 100%;
+        }
+      }
+      @media (max-width: 385px) {
+        #nav svg {
+          display: none;
+        }
+        #range [data-days] {
+          min-width: 36px;
+          padding: 7px 4px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -628,6 +739,7 @@
           rooms: "会话管理",
           due: "定时消息",
           audit: "操作日志",
+          ai: "AI 机器人",
         };
       const paths = [
         "M4 20V9m8 11V3m8 17v-7",
@@ -637,6 +749,7 @@
         "M2 4h14v12H9l-4 3v-3H2zM19 9h3v12l-4-2h-5",
         "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
         "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3",
+        "M12 2v4M5 6h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V8q0-2 2-2M8 11v2m8-2v2m-6 3h4",
       ];
       const icon = (d) =>
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="' +
@@ -811,7 +924,7 @@
         const list = ["messages", "files"].includes(t),
           r = ["stats", "people", "rooms"].includes(t);
         $("range").hidden = !(r || list);
-        $("filters").hidden = t === "audit";
+        $("filters").hidden = t === "audit" || t === "ai";
         $("category").hidden = !list;
         $("q").hidden = !list && !["people", "rooms"].includes(t);
         $("q").placeholder =
@@ -897,8 +1010,11 @@
           )
             throw Error("请选取有效日期，最多 366 天");
           const [d, items] = await Promise.all([
-            call("stats", tab === "audit" || tab === "due" ? {} : params),
-            ["messages", "files", "audit", "due"].includes(tab)
+            call(
+              "stats",
+              tab === "audit" || tab === "ai" || tab === "due" ? {} : params,
+            ),
+            ["messages", "files", "audit", "due", "ai"].includes(tab)
               ? call(tab, params)
               : null,
           ]);
@@ -920,7 +1036,7 @@
             f.person,
           );
           $("stamp").textContent =
-            (tab === "due" || tab === "audit"
+            (tab === "due" || tab === "ai" || tab === "audit"
               ? "全部日期"
               : f.start + " 至 " + f.end) +
             " · 北京时间 · 更新于 " +
@@ -932,6 +1048,7 @@
             );
           if (tab === "stats") dashboard();
           else if (tab === "people" || tab === "rooms") directory();
+          else if (tab === "ai") aiCenter(items);
           else listing(items);
         } catch (e) {
           if (v === ticket) div(view, e.message, "empty");
@@ -962,6 +1079,218 @@
           b.disabled = false;
         }
       };
+
+      function aiCenter(pack) {
+        const g = pack.settings,
+          config = pack.configs;
+        const modes = {
+          mention: "@ 或引用",
+          keyword: "关键词",
+          smart: "智能参与",
+          all: "自动回复",
+        };
+        const tools = {
+          chat: "文字回复",
+          search: "联网搜索",
+          vision: "图片识别",
+          draw: "生成图片",
+          skip: "智能跳过",
+          help: "使用提示",
+        };
+        const panel = el(view, "article", "", "stack"),
+          h = row(panel);
+        el(h, "h2", "✦ 小沐 · MemOS", "grow");
+        el(h, "span", g.enabled ? "运行中" : "全局暂停", "pill");
+        btn(
+          h,
+          "全局设置",
+          () => {
+            const p = pop("全局设置");
+            function toggle(t, v) {
+              const l = row(p);
+              div(l, t, "grow");
+              let a = el(l, "input");
+              a.type = "checkbox";
+              a.checked = v;
+              a.setAttribute("aria-label", t);
+              a.style.cssText = "width:20px;height:20px;accent-color:#83a5ff";
+              return a;
+            }
+            const enabled = toggle("运行小沐", g.enabled),
+              auto = toggle("根据对话自动选择工具", g.auto_tools);
+            small(
+              p,
+              "关闭自动选择后，仍可通过快捷指令调用工具或带图提问。会话还需单独允许工具。",
+            );
+            const desc = input(
+              p,
+              "默认人设 · 会话单独设置时优先使用会话人设",
+              g.persona,
+              800,
+              true,
+            );
+            desc.rows = 4;
+            const rpm = input(p, "每人每分钟最多触发次数（1–60）", g.rpm);
+            rpm.type = "number";
+            rpm.min = 1;
+            rpm.max = 60;
+            small(p, "暂停会取消排队中的回复，保留各会话的设置。");
+            const b = btn(
+              p,
+              "保存全局设置",
+              async () => {
+                if (!rpm.value || !rpm.validity.valid)
+                  throw Error("请输入 1 至 60 的整数");
+                b.disabled = true;
+                try {
+                  await call("ai", {
+                    opts: {
+                      enabled: enabled.checked,
+                      auto: auto.checked,
+                      persona: desc.value,
+                      rpm: +rpm.value,
+                    },
+                  });
+                  close();
+                  toast("全局设置已保存");
+                  await query();
+                } finally {
+                  b.disabled = false;
+                }
+              },
+              "primary",
+            );
+          },
+          "primary",
+        );
+        small(
+          panel,
+          (g.auto_tools ? "自动选择工具" : "手动指令") +
+            "　·　每人每分钟 " +
+            g.rpm +
+            " 次　·　已启用 " +
+            Object.values(config).filter((x) => x.enabled).length +
+            " 个会话",
+        );
+        const directory = el(view, "article", "", "stack"),
+          r = row(directory);
+        el(r, "h2", "会话设置", "grow");
+        const filter = el(r, "select");
+        filter.setAttribute("aria-label", "会话类型");
+        options(filter, [
+          ["", "全部会话"],
+          ["on", "已开启"],
+          ["off", "未开启"],
+          ["group", "群聊"],
+          ["dm", "私聊"],
+        ]);
+        const find = el(directory, "input");
+        find.type = "search";
+        find.placeholder = "搜索会话名称或触发关键词";
+        const list = div(directory, "", "ai-list");
+        function render() {
+          list.replaceChildren();
+          for (const room of [...data.rooms].sort(
+            (a, b) => Number(b.kind === "hall") - Number(a.kind === "hall"),
+          )) {
+            const c = config[room.id];
+            if (!c) continue;
+            if (
+              filter.value &&
+              ![room.kind, c.enabled ? "on" : "off"].includes(filter.value)
+            )
+              continue;
+            if (
+              !(room.title + " " + (c.keywords || ""))
+                .toLowerCase()
+                .includes(find.value.trim().toLowerCase())
+            )
+              continue;
+            const line = row(list),
+              info = div(line, "", "grow");
+            div(info, room.title, "cut");
+            small(
+              info,
+              c.enabled
+                ? (g.enabled ? modes[c.mode] : "已暂停") +
+                    " · " +
+                    (c.tools ? "工具开启" : "仅文字") +
+                    " · 记忆 " +
+                    c.history +
+                    " 条"
+                : "未开启",
+            );
+            btn(
+              line,
+              c.enabled ? "配置" : "开启设置",
+              () => botPanel(room),
+              c.enabled ? "on" : "",
+            );
+          }
+          if (!list.childElementCount) div(list, "无匹配会话", "empty");
+        }
+        find.oninput = filter.onchange = render;
+        render();
+        const stats = el(view, "article", "", "stack");
+        el(stats, "h2", "近 7 天 · 调用统计");
+        const cards = div(stats, "", "cards");
+        for (const [k, t] of Object.entries(tools)) {
+          const rec = pack.totals.find((x) => x.tool === k) || {
+              n: 0,
+              failed: 0,
+            },
+            d = el(cards, "article");
+          small(d, t);
+          el(d, "strong", rec.n);
+          if (rec.failed) small(d, rec.failed + " 次异常", "red");
+        }
+        const top = row(view);
+        el(top, "h2", "回复日志", "grow");
+        small(top, "近 7 天 · 最近 100 条");
+        const errors = el(top, "select");
+        options(errors, [
+          ["", "全部状态"],
+          ["fail", "仅异常"],
+          ...Object.entries(tools),
+        ]);
+        errors.setAttribute("aria-label", "筛选回复日志");
+        function logs() {
+          while (top.nextSibling) top.nextSibling.remove();
+          const a = pack.logs.filter(
+            (x) =>
+              !errors.value ||
+              (errors.value === "fail" ? x.reason : x.tool === errors.value),
+          );
+          if (!a.length) return div(view, "暂无记录", "empty");
+          const add = table([
+            "时间",
+            "会话",
+            "处理方式",
+            "发言人",
+            "回复或原因",
+            "耗时",
+          ]);
+          for (const x of a)
+            add([
+              time(x.sent),
+              title(x.room),
+              tools[x.tool] || (!x.done ? "处理中" : "已取消"),
+              nick(x.sender),
+              (td) => {
+                if (x.reason) div(td, x.reason, "red");
+                div(td, x.answer || "—", "text");
+              },
+              x.started && x.finished
+                ? (
+                    (Date.parse(x.finished) - Date.parse(x.started)) /
+                    1000
+                  ).toFixed(1) + " 秒"
+                : "—",
+            ]);
+        }
+        errors.onchange = logs;
+        logs();
+      }
 
       function dashboard() {
         const s = data.summary,
@@ -1263,58 +1592,173 @@
           "danger",
         );
       }
-      
-const botId='00000000-0000-4000-8000-00000000b07a';
-async function botPanel(r){
- const admin=true;
- const request=opts=>admin?call("assistant",{room:r.id,opts}):get(api.rpc("ch_ai_config",{r:r.id,opts}));
- const cfg=await request(null),p=pop("小沐 · MemOS"),privatePair=r.kind==="dm"&&!cfg.direct;
- const note=t=>{const a=document.createElement('div');a.className=admin?'muted':'hint';a.style.cssText='font-size:13px;line-height:1.65;overflow-wrap:anywhere';a.textContent=t;p.append(a);return a};
- const modes={mention:"仅 @ 或引用回复",keyword:"关键词、@ 或引用",smart:"智能判断是否参与",all:"自动回复每条消息"};
- note((cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
- if(!admin&&cfg.enabled){
- const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
- for(const t of ['@小沐',...(cfg.tools?['/搜索','/画图','/识图']:[]),'/帮助']){
- btn(bar,t,()=>{if(room!==r.id)return;close();draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
- if(cfg.tools)note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。")
- }
- if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
- note(privatePair?'双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。':'触发后，消息及设定范围内的近期对话会交给 MemOS 处理。开启工具后，搜索词和图片会发给对应服务。');
- if(!cfg.editable){note(r.kind==='hall'?'公共大厅由后台管理员配置。':'请联系群主调整机器人设置。');return}
- const controls={};
- function add(k,label,type='text',max=0){
- const l=document.createElement('label');l.textContent=label;l.style.cssText='display:flex;gap:6px;flex-direction:column;font-size:13px';
- const a=document.createElement(type==='select'?'select':type==='area'?'textarea':'input');
- a.style.cssText="max-width:100%;width:100%;padding:9px;border-radius:8px;color:inherit;background:var(--panel,rgba(128,128,128,.12));border:1px solid #838ca950";
- if(type==='select')for(const [id,v] of Object.entries(modes))a.add(new Option(v,id));
- else if(type!=='area')a.type=type;
- if(type==='checkbox'){l.style.cssText='display:flex;align-items:center;justify-content:space-between;cursor:pointer';a.style.cssText='width:18px;height:18px;accent-color:#527bfa';a.checked=!!cfg[k]}
- else a.value=cfg[k]??'';
- if(type==='number'){a.min=k==='history'?0:2;a.max=max}else if(max)a.maxLength=max;
- controls[k]=a;l.append(a);p.append(l);return a
- }
- add('enabled','在本会话启用小沐','checkbox');
- if(!privatePair){
- const mode=add('mode','回复方式','select'),kw=add('keywords','触发关键词 · 逗号分隔','text',300);
- mode.onchange=()=>kw.parentElement.style.display=['keyword','smart'].includes(mode.value)?'flex':'none';mode.onchange();
- add('history','上下文消息数 · 0 至 20','number',20)
- }
- add('cooldown','每人回复间隔 · 2 至 600 秒','number',600);
- add('tools','联网搜索、识图与绘图','checkbox');
- if(!privatePair){const prompt=add('prompt','角色与回复风格','area',800);prompt.placeholder='例如，回答简短，给出具体步骤';add('reset','从现在起重新记忆','checkbox')}
- note('保存将取消此会话中尚未完成的 AI 回复。重置记忆不会删除聊天记录。');
- const saveBot=btn(p,'保存设置',async()=>{
- const opts={mode:'mention',history:0,prompt:'',keywords:''};
- for(const [k,a] of Object.entries(controls)){
- if(a.type==='number'&&(!a.value||!a.validity.valid))return toast('请检查数字范围');
- opts[k]=a.type==='checkbox'?a.checked:a.value}
- saveBot.disabled=true;
- try{await request(opts);close();toast('小沐设置已保存')}finally{saveBot.disabled=false}
- },admin?'primary':'primary')
-}
 
-function profile(x) {
-  if(x.id===botId){const d=pop("小沐 · AI 助手"); small(d,"系统账号 · 在会话管理中为各会话单独配置。");btn(d,"查看发言",()=>navigate("messages",{person:botId}));return}
+      const botId = "00000000-0000-4000-8000-00000000b07a";
+      async function botPanel(r) {
+        const admin = true;
+        const request = (opts) =>
+          admin
+            ? call("assistant", { room: r.id, opts })
+            : get(api.rpc("ch_ai_config", { r: r.id, opts }));
+        const cfg = await request(null),
+          p = pop("小沐 · MemOS"),
+          privatePair = r.kind === "dm" && !cfg.direct;
+        const note = (t) => {
+          const a = document.createElement("div");
+          a.className = admin ? "muted" : "hint";
+          a.style.cssText =
+            "font-size:13px;line-height:1.65;overflow-wrap:anywhere";
+          a.textContent = t;
+          p.append(a);
+          return a;
+        };
+        const modes = {
+          mention: "仅 @ 或引用回复",
+          keyword: "关键词、@ 或引用",
+          smart: "智能判断是否参与",
+          all: "自动回复每条消息",
+        };
+        note(
+          (cfg.enabled ? "已开启 · " + modes[cfg.mode] : "尚未开启") +
+            "　" +
+            (admin ? r.title : title(r)),
+        ).style.color = "#739eff";
+        if (!cfg.running) note("小沐已由后台全局暂停。");
+        if (!admin && cfg.enabled) {
+          const bar = document.createElement("div");
+          bar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+          p.append(bar);
+          for (const t of [
+            "@小沐",
+            ...(cfg.tools ? ["/搜索", "/画图", "/识图"] : []),
+            "/帮助",
+          ]) {
+            btn(
+              bar,
+              t,
+              () => {
+                if (room !== r.id) return;
+                close();
+                draft.setSelectionRange(0, 0);
+                insert((t === "@小沐" ? t : "@小沐 " + t) + " ");
+              },
+              "sub",
+            );
+          }
+          if (cfg.tools && cfg.auto)
+            note(
+              "可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。",
+            );
+          if (cfg.tools)
+            note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。");
+        }
+        if (!admin && !cfg.direct) btn(p, "单独和小沐聊天", botChat, "sub");
+        note(
+          privatePair
+            ? "双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。"
+            : "触发后，消息及设定范围内的近期对话会交给 MemOS 处理。开启工具后，搜索词和图片会发给对应服务。",
+        );
+        if (!cfg.editable) {
+          note(
+            r.kind === "hall"
+              ? "公共大厅由后台管理员配置。"
+              : "请联系群主调整机器人设置。",
+          );
+          return;
+        }
+        const controls = {};
+        function add(k, label, type = "text", max = 0) {
+          const l = document.createElement("label");
+          l.textContent = label;
+          l.style.cssText =
+            "display:flex;gap:6px;flex-direction:column;font-size:13px";
+          const a = document.createElement(
+            type === "select"
+              ? "select"
+              : type === "area"
+                ? "textarea"
+                : "input",
+          );
+          a.style.cssText =
+            "max-width:100%;width:100%;padding:9px;border-radius:8px;color:inherit;background:var(--panel,rgba(128,128,128,.12));border:1px solid #838ca950";
+          if (type === "select")
+            for (const [id, v] of Object.entries(modes))
+              a.add(new Option(v, id));
+          else if (type !== "area") a.type = type;
+          if (type === "checkbox") {
+            l.style.cssText =
+              "display:flex;align-items:center;justify-content:space-between;cursor:pointer";
+            a.style.cssText = "width:18px;height:18px;accent-color:#527bfa";
+            a.checked = !!cfg[k];
+          } else a.value = cfg[k] ?? "";
+          if (type === "number") {
+            a.min = k === "history" ? 0 : 2;
+            a.max = max;
+          } else if (max) a.maxLength = max;
+          controls[k] = a;
+          l.append(a);
+          p.append(l);
+          return a;
+        }
+        add("enabled", "在本会话启用小沐", "checkbox");
+        if (!privatePair) {
+          const mode = add("mode", "回复方式", "select"),
+            kw = add("keywords", "触发关键词 · 逗号分隔", "text", 300);
+          mode.onchange = () =>
+            (kw.parentElement.style.display = ["keyword", "smart"].includes(
+              mode.value,
+            )
+              ? "flex"
+              : "none");
+          mode.onchange();
+          add("history", "上下文消息数 · 0 至 20", "number", 20);
+        }
+        add("cooldown", "每人回复间隔 · 2 至 600 秒", "number", 600);
+        add("tools", "联网搜索、识图与绘图", "checkbox");
+        if (!privatePair) {
+          const prompt = add("prompt", "角色与回复风格", "area", 800);
+          prompt.placeholder = "例如，回答简短，给出具体步骤";
+          add("reset", "从现在起重新记忆", "checkbox");
+        }
+        note(
+          "保存将取消此会话中尚未完成的 AI 回复。重置记忆不会删除聊天记录。",
+        );
+        const saveBot = btn(
+          p,
+          "保存设置",
+          async () => {
+            const opts = {
+              mode: "mention",
+              history: 0,
+              prompt: "",
+              keywords: "",
+            };
+            for (const [k, a] of Object.entries(controls)) {
+              if (a.type === "number" && (!a.value || !a.validity.valid))
+                return toast("请检查数字范围");
+              opts[k] = a.type === "checkbox" ? a.checked : a.value;
+            }
+            saveBot.disabled = true;
+            try {
+              await request(opts);
+              close();
+              toast("小沐设置已保存");
+              if (tab === "ai") await query();
+            } finally {
+              saveBot.disabled = false;
+            }
+          },
+          admin ? "primary" : "primary",
+        );
+      }
+
+      function profile(x) {
+        if (x.id === botId) {
+          const d = pop("小沐 · AI 助手");
+          small(d, "系统账号 · 在会话管理中为各会话单独配置。");
+          btn(d, "查看发言", () => navigate("messages", { person: botId }));
+          return;
+        }
         const p = pop("用户资料 · #" + x.handle),
           person = x.id;
         small(
@@ -1375,7 +1819,7 @@ function profile(x) {
           room = x.id,
           g = x.kind === "group",
           v = revision;
-          btn(p,"✦ 小沐 · AI 助手设置",()=>botPanel(x),"on");
+        btn(p, "✦ 小沐 · AI 助手设置", () => botPanel(x), "on");
         small(
           p,
           "创建 " +
