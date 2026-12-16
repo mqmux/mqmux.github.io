@@ -991,6 +991,39 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       }
       el(a, "small", sub);
     }
+    function renderMonitor(p, data) {
+      const { hours, start, end, memory, connections } = data;
+      if (!Array.isArray(hours) || hours.length !== 24 || !Number.isFinite(start) ||
+          !Number.isFinite(end) || !hours.every(h => Array.isArray(h) &&
+            h.length === 3 && h.every(n => Number.isSafeInteger(n) && n >= 0))) throw Error();
+      const panel = document.createElement("section");
+      const sum = a => a.reduce((x,y) => x+y,0);
+      const totals = hours.map(sum), max = Math.max(1,...totals);
+      const clock = t => new Date(t).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"});
+      el(panel,"h2","API 请求 · 近 24 小时");
+      const cards = box(panel,"cards");
+      card(cards,"请求总数",sum(totals),"不含预检请求");
+      card(cards,"客户端错误",sum(hours.map(h=>h[1])),"HTTP 4xx");
+      card(cards,"服务端错误",sum(hours.map(h=>h[2])),"HTTP 5xx");
+      if (Number.isFinite(memory)) card(cards,"内存使用",memory+"%","当前快照");
+      if (Number.isFinite(connections)) card(cards,"数据库连接",connections,"当前快照");
+      const detail = el(panel,"small");
+      const chart = box(panel,"bars");
+      chart.style.marginBlock = "12px";
+      hours.forEach(([ok,warn,err],i)=>{
+        const bar = el(chart,"i");
+        const n = totals[i], green = 100*ok/(n||1), amber = 100*(ok+warn)/(n||1);
+        bar.style.height = Math.max(2,100*n/max)+"%";
+        bar.style.background = n ? `linear-gradient(to top,#8bd3b3 ${green}%,#efba65 ${green}% ${amber}%,#ef8484 ${amber}%)` : "#41464a";
+        bar.tabIndex = 0;
+        bar.title = clock(start+i*3600000)+" – "+clock(start+(i+1)*3600000)+" · "+n+" 次 · 4xx "+warn+" · 5xx "+err;
+        bar.setAttribute("aria-label",bar.title);
+        bar.onfocus = bar.onclick = bar.onmouseenter = () => detail.textContent = bar.title;
+        if(i===23) detail.textContent = bar.title;
+      });
+      el(panel,"small","昨天 "+clock(start)+" 至今天 "+clock(end)+" · 绿色正常 / 黄 4xx / 红 5xx · 选择柱形查看详情");
+      p.append(panel);
+    }
     async function overview(p) {
       const c = box(p, "cards");
       card(
@@ -1039,6 +1072,15 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         );
         if (seen.size === 5) break;
       }
+      const loading = el(p,"small","正在读取近 24 小时的服务数据…");
+      try {
+        const response = await fetch(SUPABASE_URL + "/functions/v1/note-monitor", {
+          headers: { apikey: SUPABASE_KEY }, signal: AbortSignal.timeout(25000)
+        });
+        if (!response.ok) throw Error("监控暂不可用");
+        renderMonitor(p, await response.json());
+        return;
+      } catch { el(p,"small","服务监控暂不可用，以下显示网页访问统计。"); } finally { loading.remove(); }
       el(p, "h2", "访问趋势");
       const tools = box(p),
         chart = box(p, "bars"),
