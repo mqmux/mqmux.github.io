@@ -464,8 +464,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
   <main>
     <header>
       <h1 id="heading"></h1>
-      <button id="refresh">刷新</button
-      ><button class="primary" id="upload">＋ 上传文件</button>
+      <button id="refresh">刷新</button>
     </header>
     <div id="queue"></div>
     <div id="view"></div>
@@ -1410,7 +1409,6 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       e.target.value = "";
       run(() => upload(fs));
     };
-    $("upload").onclick = () => $("picker").click();
     window.ondragover = (e) => e.preventDefault();
     window.ondrop = (e) => {
       e.preventDefault();
