@@ -1630,7 +1630,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       p,
       "span",
       "av " + (kind === "person" ? (online.has(id) ? "dot" : "") : "group"),
-      Array.from(name)[0],
+      id===botId?"✦":Array.from(name)[0],
     );
     a.style.setProperty(
       "--h",
@@ -1819,7 +1819,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           )
             return;
           if (
-            name === "posts" &&
+            name==="rooms" && e.new?.id===room && e.event==="UPDATE") botState(room).catch(()=>{});
+          if (name === "posts" &&
             e.new.room === room &&
             e.event === "INSERT" &&
             e.new.sender !== me.id &&
@@ -2028,14 +2029,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     p.replaceChildren();
     avatar(p, r);
     const h = div(p, "grow");
-    el(h, "h2", "cut", title(r));
+    el(h, "h2", "cut", title(r)+(aiState?.enabled&&!aiState.direct?"  ·  ✦ 小沐":""));
     div(
       h,
       "muted cut",
       !ready
         ? "正在连接实时服务…"
         : r.kind === "dm"
-          ? online.has(other(room))
+          ? other(room)===botId?"MemOS · AI 助手":online.has(other(room))
             ? "在线"
             : "私聊"
           : group(room).length +
@@ -2047,7 +2048,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $("notice").hidden = !r.announcement;
     $("notice").textContent = "群公告　" + r.announcement;
   }
-  const pendingDrafts = new Map();
+  let aiState=null;
+ async function botState(id){
+ const res=await api.rpc("ch_ai_config",{r:id});
+ if(room!==id||res.error)return;
+ aiState=res.data;
+ aiBtn.style.background=aiState.enabled?"#647bfb22":"";
+ aiBtn.title=aiState.enabled?"小沐已启用 · 点击设置":"启用小沐";
+ header()
+ }
+ const pendingDrafts = new Map();
   async function openRoom(id, enter = true) {
     if (busy || recording) return toast("请先完成当前操作");
     close();
@@ -2061,6 +2071,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }
     if (channel) api.removeChannel(channel);
     room = id;
+    aiState=null;botState(id).catch(()=>{});
     localStorage[store("room")] = id;
     posts = [];
     reacts = [];
@@ -2553,7 +2564,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (follow) line.classList.add("follow");
       line.title = date(x.sent);
       const a = av(line, x.sender);
-      a.onclick = () => person(x.sender);
+      a.onclick = () => x.sender===botId?run(()=>botPanel(current())):person(x.sender);
       a.style.cursor = "pointer";
       a.title = self ? "我的资料" : nick(x.sender) + " · 查看名片";
       a.tabIndex = follow ? -1 : 0;
@@ -2567,7 +2578,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       };
       const c = div(line, "content");
       const author = div(c, "author cut");
-      if (!self) el(author, "span", "cut", nick(x.sender));
+      if (!self) el(author, "span", "cut", x.sender===botId?"✦ 小沐 · AI":nick(x.sender));
       el(
         author,
         "time",
@@ -3282,6 +3293,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const list = div(p, "");
     function draw() {
       list.replaceChildren();
+      if(mention&&aiState?.enabled&&!aiState.direct&&"小沐 memos ai".includes(q.value.trim().toLowerCase()))btn(list,"✦ 小沐 · AI",()=>{close();insert("@小沐 ")},"sub");
       for (const m of group(r.id)) {
         const id = m.person;
         if (!nick(id).includes(q.value)) continue;
@@ -3350,7 +3362,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       "sub",
     );
     btn(p, "查看成员", () => showMembers(r), "sub", "users");
-    btn(p, "定时发送列表", () => due(r), "sub", "clock");
+    btn(p,"✦ 小沐 · AI 助手",()=>botPanel(r),"sub");btn(p, "定时发送列表", () => due(r), "sub", "clock");
     if (r.kind !== "group") return;
     if (r.owner_id === me.id) {
       const a = await get(table("invites").select().eq("room", id).single());
@@ -3440,8 +3452,59 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       );
     }
   }
+  
+const botId='00000000-0000-4000-8000-00000000b07a';
+async function botPanel(r){
+ const admin=false;
+ const request=opts=>admin?call("assistant",{room:r.id,opts}):get(api.rpc("ch_ai_config",{r:r.id,opts}));
+ const cfg=await request(null),p=pop("小沐 · MemOS"),privatePair=r.kind==="dm"&&!cfg.direct;
+ const note=t=>{const a=document.createElement('div');a.className=admin?'muted':'hint';a.style.cssText='font-size:13px;line-height:1.65;overflow-wrap:anywhere';a.textContent=t;p.append(a);return a};
+ const modes={mention:"仅 @ 或引用回复",keyword:"关键词、@ 或引用",smart:"智能判断是否参与",all:"自动回复每条消息"};
+ note((cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
+ if(!admin&&cfg.enabled){
+ const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
+ for(const t of ['@小沐',...(cfg.tools?['/搜索','/画图','/识图']:[]),'/帮助']){
+ btn(bar,t,()=>{if(room!==r.id)return;close();draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
+ if(cfg.tools)note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。")
+ }
+ if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
+ note(privatePair?'双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。':'触发后，消息及设定范围内的近期对话会交给 MemOS 处理。开启工具后，搜索词和图片会发给对应服务。');
+ if(!cfg.editable){note(r.kind==='hall'?'公共大厅由后台管理员配置。':'请联系群主调整机器人设置。');return}
+ const controls={};
+ function add(k,label,type='text',max=0){
+ const l=document.createElement('label');l.textContent=label;l.style.cssText='display:flex;gap:6px;flex-direction:column;font-size:13px';
+ const a=document.createElement(type==='select'?'select':type==='area'?'textarea':'input');
+ a.style.cssText="max-width:100%;width:100%;padding:9px;border-radius:8px;color:inherit;background:var(--panel,rgba(128,128,128,.12));border:1px solid #838ca950";
+ if(type==='select')for(const [id,v] of Object.entries(modes))a.add(new Option(v,id));
+ else if(type!=='area')a.type=type;
+ if(type==='checkbox'){l.style.cssText='display:flex;align-items:center;justify-content:space-between;cursor:pointer';a.style.cssText='width:18px;height:18px;accent-color:#527bfa';a.checked=!!cfg[k]}
+ else a.value=cfg[k]??'';
+ if(type==='number'){a.min=k==='history'?0:2;a.max=max}else if(max)a.maxLength=max;
+ controls[k]=a;l.append(a);p.append(l);return a
+ }
+ add('enabled','在本会话启用小沐','checkbox');
+ if(!privatePair){
+ const mode=add('mode','回复方式','select'),kw=add('keywords','触发关键词 · 逗号分隔','text',300);
+ mode.onchange=()=>kw.parentElement.style.display=['keyword','smart'].includes(mode.value)?'flex':'none';mode.onchange();
+ add('history','上下文消息数 · 0 至 20','number',20)
+ }
+ add('cooldown','每人回复间隔 · 2 至 600 秒','number',600);
+ add('tools','联网搜索、识图与绘图','checkbox');
+ if(!privatePair){const prompt=add('prompt','角色与回复风格','area',800);prompt.placeholder='例如，回答简短，给出具体步骤';add('reset','从现在起重新记忆','checkbox')}
+ note('保存将取消此会话中尚未完成的 AI 回复。重置记忆不会删除聊天记录。');
+ const saveBot=btn(p,'保存设置',async()=>{
+ const opts={mode:'mention',history:0,prompt:'',keywords:''};
+ for(const [k,a] of Object.entries(controls)){
+ if(a.type==='number'&&(!a.value||!a.validity.valid))return toast('请检查数字范围');
+ opts[k]=a.type==='checkbox'?a.checked:a.value}
+ saveBot.disabled=true;
+ try{await request(opts);botState(r.id).catch(()=>{});close();toast('小沐设置已保存')}finally{saveBot.disabled=false}
+ },admin?'primary':'solid')
+}
+
+async function botChat(){const id=await rpc("dm",{target:botId});close();await enter(id)}
   function newChat() {
-    const p = pop("发起聊天");
+    const p = pop("发起聊天");btn(p,"✦ 和小沐聊天 · MemOS",botChat,"sub");
     btn(
       p,
       "新建群聊",
@@ -3543,6 +3606,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     };
   };
   const tools = $("tools");
+  const aiBtn=btn(tools,"✦ AI",()=>botPanel(current()),"mini");
+  aiBtn.title="小沐 · 机器人设置与快捷指令";aiBtn.style.cssText="color:#859cff;white-space:nowrap;font-size:13px;width:auto;flex-shrink:0";
   tool(tools, "face", "表情", () => {
     const d = div(pop("表情"), "emojis");
     for (const emoji of Array.from(
