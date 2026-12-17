@@ -3184,7 +3184,7 @@ let typingAt = 0;
  try{
  const rows=await get(table("portraits").select("picture,rev").eq("person",person).eq("rev",rev).limit(1));
  const src=rows?.[0]?.picture;
- if(src&&rows[0].rev===rev){const image=new Image();image.src=src;if(image.decode)await image.decode();return src}
+ if(src && rows[0].rev===rev) return src;
  }catch{}
  }
  if(portraits.get(rev)===request)portraits.delete(rev);
@@ -3195,11 +3195,32 @@ let typingAt = 0;
  return portraits.get(rev)
  }
   function showFace(a, src) {
-    a.querySelector("img")?.remove();
-    if (!src) return;
-    const img = el(a, "img", "portrait");
+    a.querySelector(".portrait")?.remove();
+    if (src) renderPortrait(a, src, "portrait");
+  }
+  function renderPortrait(parent, src, cls) {
+    const img = el(parent, "img", cls);
     img.alt = "";
-    img.onerror = () => img.remove();
+    img.onerror = async () => {
+      // Some static hosts disallow data: image URLs. Decode the same bytes locally.
+      let bitmap;
+      try {
+        if (!/^data:image\/(webp|jpeg|png);base64,/i.test(src) || src.length > 65536)
+          throw Error("Invalid avatar");
+        const bytes = Uint8Array.from(atob(src.split(",")[1]), c => c.charCodeAt(0));
+        bitmap = await createImageBitmap(new Blob([bytes], {type:src.slice(5,src.indexOf(";"))}));
+        const canvas = document.createElement("canvas");
+        canvas.className = cls;
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        img.replaceWith(canvas);
+      } catch {
+        img.remove();
+      } finally {
+        bitmap?.close();
+      }
+    };
     img.src = src;
   }
   function copyHandle(p, x) {
@@ -3233,7 +3254,7 @@ let typingAt = 0;
         const src = await portrait(id);
         if (src && p.isConnected) {
           const q = pop(x.nick);
-          el(q, "img", "expanded").src = src;
+          renderPortrait(q, src, "expanded");
           btn(q, "返回名片", () => person(id), "sub");
         }
       };
