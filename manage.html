@@ -781,7 +781,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       el(d, "small", sub);
       return r;
     }
-    function askPanel(title, message, fields = [], action = '确定', danger = false) {
+    function askPanel(title, message, fields = [], action = '确定', danger = false, customize) {
         return new Promise(resolve => {
             const dialog = document.createElement('dialog');
             dialog.className = 'note-ask';
@@ -828,6 +828,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
                 e.stopPropagation();
                 if(e.key==='Enter'&&e.isComposing)e.preventDefault();
             };
+            if(customize)customize(inputs,form,ok);
             document.body.append(dialog);
             dialog.showModal();
             const focus=inputs[0]||(danger?cancel:ok);
@@ -1340,6 +1341,63 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         "cache-control":"max-age=60"})});
       if(!r.ok)throw Error(/duplicate|exists/i.test(await r.text())?"路径已经存在，请在原资源上点替换":"写入失败 "+r.status);
     }
+    async function customLink(source,queueRow){
+      if(busy)return notice("请等待上传完成");
+      await verifyAdmin();
+      const f=files.find(x=>x.name===source.name);
+      if(!f||meta[f.name]?.trashed)return notice("请先恢复文件或刷新列表");
+      const ext=extName(f.name);
+      const keep=pinned(f)||versions(f).length>0;
+      let proposed=displayName(f.name).replace(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}-/i,"").split("/").pop().replace(/[^a-z0-9_.-]/gi,"-");
+      if(!/^[a-z0-9_-]/i.test(proposed)||extName(proposed)!==ext)proposed="file."+ext;
+      let error="";
+      while(true){
+        const answer=await askPanel("自定义直链",
+          "新文件会自动固定，以后可替换内容。"+(keep?"原资源和历史版本会保留，两份文件独立更新。":"原文件将移入回收站，永久删除前旧链接仍有效。"),
+          [["直链路径（含 ."+ext+"）",proposed,"name"]],"创建直链",false,([input],form,ok)=>{
+            const preview=document.createElement("div");
+            preview.style.cssText="overflow-wrap:anywhere;font-size:13px;line-height:1.6;margin:10px 0";
+            preview.setAttribute("aria-live","polite");
+            input.parentNode.after(preview);
+            const update=()=>{
+              const n=input.value.trim();
+              const msg=error||(!/^(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*\.[a-z0-9]+$/i.test(n)||n.length>200||extName(n)!==ext||/^note-history\//i.test(n)?"请用英文、数字、点、短横线或下划线，保留原扩展名。可用 / 分目录。":
+                n===f.name?"请输入不同的路径":files.some(x=>x.name===n)?"该名称已被占用，请换一个（含回收站）":"");
+              preview.textContent=msg||url({name:n});
+              preview.style.color=msg?"#e68170":"inherit";
+              ok.disabled=!!msg;
+            };
+            input.oninput=()=>{error="";update()};update();
+          });
+        if(!answer)return;
+        proposed=answer[0].trim();
+        if(busy)return notice("请等待上传完成");
+        busy=true;
+        const target={name:proposed};
+        let created=false,warning="";
+        try{
+          const current=await list();
+          if(current.some(x=>x.name===proposed)){error="该名称已被占用，请换一个";continue}
+          const old=current.find(x=>x.name===f.name);
+          if(!old||old.id!==f.id||old.updated_at!==f.updated_at)throw Error("原文件已变更，请刷新后重试");
+          try{await putResource(proposed,await fresh(f))}
+          catch(e){if(e.message.includes("路径已经存在")){error="该名称已被占用，请换一个";continue}throw e}
+          created=true;
+          await pin(target,true);
+          if(!keep)await asset(f,title(f),meta[f.name]?.folder||"",true);
+        }catch(e){
+          if(!created)throw e;
+          warning="直链已创建，但固定或整理原件失败，请检查文件列表。"+e.message;
+        }finally{busy=false}
+        if(queueRow)queueRow.remove();
+        await reload();
+        modal("直链已创建");
+        const link=el(B,"p",url(target));link.style.overflowWrap="anywhere";
+        if(warning)el(B,"p",warning);
+        copies(box(B),target);
+        return;
+      }
+    }
     async function fresh(f){
       const r=await fetch(url(f)+"?v="+crypto.randomUUID(),{cache:"no-store"});
       if(!r.ok)throw Error("文件读取失败 "+r.status);
@@ -1594,7 +1652,9 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
           if(pinned(f))check.title="固定资源不会被批量删除";
           if(extended)btn(r,pinned(f)?"替换 / 历史":"资源管理",()=>resourceMenu(f));
           if (extended)
-            btn(r, "改名", async () => {
+            btn(r, "自定义直链",()=>customLink(f));
+          if (extended)
+            btn(r, "改显示名", async () => {
               const n = await askValue("显示名称（直链不变）", title(f));
               if (n?.trim()) {
                 await asset(f, n.trim(), meta[f.name]?.folder || "");
@@ -1605,6 +1665,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
             e.preventDefault();
             modal(title(f));
             copies(box(B), f);
+            if(extended)btn(B,"自定义直链",()=>customLink(f));
             btn(B, "查看引用", () => $("pop").close() || references([f]));
           };
         }
@@ -1723,6 +1784,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
                 : "已复用";
             bar.value = 1;
             copies(r, f);
+            if(extended&&!meta[f.name]?.trashed)btn(r,"自定义直链",()=>customLink(f,r));
           } catch (e) {
             status.textContent = e.message;
             btn(r, "重试", () => upload([file]));
