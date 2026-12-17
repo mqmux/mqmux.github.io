@@ -1389,7 +1389,13 @@
 .md .refs a{text-decoration:none;display:block}.md .refs a:hover{text-decoration:underline}
 .md .refs small{color:var(--muted)}
 .msg .bubble:has(.mdTable,.mdCode){min-width:0}
-</style>
+    #tabs{gap:3px;padding-inline:8px;overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+    #tabs button{position:relative;flex:1 0 auto;white-space:nowrap;padding:6px 4px;font-size:13px}
+    #tabs .hasDone::after{content:"";position:absolute;width:6px;height:6px;right:0;top:1px;background:#ef5656;border-radius:50%}
+    #list .item{touch-action:pan-y;-webkit-touch-callout:none;user-select:none}
+    #app.noRoom main>*{display:none!important}
+    #app.noRoom main::after{content:"选择会话，或在「已完成」中查看历史消息";margin:auto;color:var(--muted)}
+    </style>
   </head>
   <body>
     <section id="welcome">
@@ -1593,6 +1599,8 @@ OTHER DEALINGS IN THE SOFTWARE.
     ({
       "Invalid login credentials": "账号或密码不正确",
       "Email not confirmed": "该账号尚未激活",
+      "private unavailable":"当前无法与该用户私聊",
+      "unknown person":"无法添加，请核对完整编号或黑名单",
       "cannot send": "当前无法发言，请检查群权限",
       removed: "你已被移出此群",
       "query returned no rows": "邀请码无效或已过期",
@@ -1705,7 +1713,7 @@ OTHER DEALINGS IN THE SOFTWARE.
     live,
     channel,
     tab = "消息",
-    mode = "全部",
+    mode = "消息",
     ready = false,
     version = 0,
     revision = 0,
@@ -1718,11 +1726,91 @@ OTHER DEALINGS IN THE SOFTWARE.
     schedule,
     recording,
     busy = false;
+  let personal={contacts:[],blocked:[],completed:[],speaker:false}, blockList=false;
+  const completed=id=>personal.completed.includes(id);
+  const blocked=id=>personal.blocked.includes(id);
+  const social=(action="state",target_id=null,code="")=>get(api.rpc("ch_social",{action,target_id,code}));
+  function canAnnounce(id){
+    return id===hall?personal.speaker:rooms.find(r=>r.id===id)?.kind!=="dm"||!blocked(other(id));
+  }
+  async function relationship(action,id=null,code=""){
+    const state=await social(action,id,code);
+    close();
+    await sync();
+    if(action==="add"){blockList=false;sidebar();toast("已添加 "+nick(state.id))}
+    if(action==="remove")toast("已移除联系人");
+    if(action==="block"||action==="unblock"){
+      toast(action==="block"?"已加入黑名单":"已解除拉黑");
+      if(current()?.kind==="dm"&&other(room)===id){
+        if(action==="block")await channel?.untrack();
+        else if(channel?.state==="joined")await channel.track({active:true});
+      }
+    }
+  }
+  function addByHandle(){
+    const p=pop("添加联系人"), form=el(p,"form","stack");
+    const code=field(form,"完整个人编号（可带 #）");
+    code.autocomplete="off"; code.placeholder="#xxxxxxxxxx";
+    div(form,"muted","只添加到你的联系人。对方不会收到通知。");
+    const submit=el(form,"button","solid","添加联系人");
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const value=code.value.trim().replace(/^#/,"").trim();
+      if(!value)return toast("请填写完整个人编号");
+      submit.disabled=true;
+      run(()=>relationship("add",null,value)).finally(()=>submit.disabled=false);
+    };
+    code.focus();
+  }
+  async function roomAction(r,op){
+    if((busy||recording)&&room===r.id)return toast("请先完成当前操作");
+    if(op==="pin"||op==="quiet")await rpc(op,{r:r.id});
+    else await social(op,r.id);
+    close();
+    await sync();
+    if(op==="complete"||op==="restore"){
+      toast(op==="complete"?"已移至已完成，新消息不会自动恢复":"已恢复到消息");
+      if(room===r.id&&op==="complete")await hideCompleted();
+    }
+  }
+  async function hideCompleted(){
+    if(!room||!completed(room)||mode==="已完成"||busy||recording)return;
+    const next=rooms.find(r=>!completed(r.id)&&mine(r.id)&&!feed[r.id]?.unread);
+    const mobile=matchMedia("(max-width:760px)").matches;
+    if(mobile)app.classList.remove("inside");
+    if(next)return openRoom(next.id,false);
+    app.classList.add("noRoom");
+    if(channel){api.removeChannel(channel);channel=null}
+    online.clear();
+  }
+  function roomMenu(r){
+    const p=pop(title(r)),m=mine(r.id);
+    btn(p,m.pinned?"取消置顶":"置顶会话",()=>roomAction(r,"pin"),"sub","pin");
+    btn(p,m.quiet?"恢复未读提醒":"消息免打扰",()=>roomAction(r,"quiet"),"sub");
+    btn(p,"标记已读",()=>roomAction(r,"read"),"sub");
+    btn(p,"会话设置",()=>settings(r),"sub");
+    btn(p,completed(r.id)?"恢复到消息":"移至已完成",()=>roomAction(r,completed(r.id)?"restore":"complete"),"solid");
+  }
+  function bindRoomMenu(a,r){
+    let timer,origin,suppress=false;
+    const cancel=()=>clearTimeout(timer);
+    const show=()=>{cancel();if(!modal.open){suppress=true;roomMenu(r)}};
+    a.oncontextmenu=e=>{e.preventDefault();show()};
+    a.onpointerdown=e=>{
+      suppress=false;cancel();
+      if(e.pointerType==="mouse")return;
+      origin=[e.clientX,e.clientY];timer=setTimeout(show,520);
+    };
+    a.onpointermove=e=>{if(origin&&Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>10)cancel()};
+    a.onpointercancel=a.onpointerup=a.onpointerleave=cancel;
+    a.addEventListener("click",e=>{if(suppress){suppress=false;e.stopImmediatePropagation();e.preventDefault()}},true);
+  }
+
   const hall = "00000000-0000-4000-8000-000000000001",
     nick = (id) => people[id]?.nick || "已注销用户",
     current = () => rooms.find((x) => x.id === room),
-    group = (id) => members.filter((m) => m.room === id),
-    mine = (id) => group(id).find((m) => m.person === me.id),
+    group = (id) => members.filter(m=>m.room===id && (id!==hall || m.person!==me.id || personal.speaker)),
+    mine = id=>members.find(m=>m.room===id&&m.person===me.id),
     other = (id) => group(id).find((m) => m.person !== me.id)?.person,
     title = (r) => (r.kind === "dm" ? nick(other(r.id)) : r.title);
   const store = (key) => "ch:" + me.id + ":" + key,
@@ -1917,16 +2005,18 @@ OTHER DEALINGS IN THE SOFTWARE.
     $("welcome").hidden = true;
     app.hidden = false;
     nav();
-    await openRoom(mine(id) ? id : hall, invited);
+    const initial=mine(id)&&!completed(id)?id:rooms.find(r=>!completed(r.id))?.id;
+    if(initial)await openRoom(initial,invited);
+    else {room=hall;app.classList.add("noRoom");sidebar()}
     live = api.channel("updates:" + me.id);
-    for (const name of ["posts", "members", "people", "rooms"])
+    for (const name of ["posts", "members", "people", "rooms", "personal"])
       live.on(
         "postgres_changes",
         { event: "*", schema: "public", table: "ch_" + name },
         (e) => {
           if (
             name === "members" &&
-            e.event === "UPDATE" &&
+            e.eventType === "UPDATE" &&
             e.new.person === me.id &&
             mine(e.new.room)?.seen === e.new.seen &&
             mine(e.new.room)?.muted === e.new.muted &&
@@ -1935,18 +2025,18 @@ OTHER DEALINGS IN THE SOFTWARE.
           )
             return;
           if (
-            name==="rooms" && e.new?.id===room && e.event==="UPDATE") botState(room).catch(()=>{});
+            name==="rooms" && e.new?.id===room && e.eventType==="UPDATE") botState(room).catch(()=>{});
           if (name === "posts" &&
             e.new.room === room &&
-            e.event === "INSERT" &&
+            e.eventType === "INSERT" &&
             e.new.sender !== me.id &&
-            !mine(room)?.quiet &&
+            !completed(room) && !mine(room)?.quiet &&
             document.hidden
           )
             document.title = "[新消息] 轻聊";
 
           refresh(
-            (name === "posts" && e.new.room === room) || e.event === "DELETE",
+            (name === "posts" && e.new.room === room) || e.eventType === "DELETE",
           );
         },
       );
@@ -1970,6 +2060,8 @@ OTHER DEALINGS IN THE SOFTWARE.
           need = false;
           await sync();
           if (!mine(room)) return openRoom(hall, false);
+          if(completed(room)&&mode!=="已完成"&&!busy&&!recording)return hideCompleted();
+          if(app.classList.contains("noRoom"))return;
           if (l) await historyLoad();
           else paint();
         }),
@@ -1978,14 +2070,16 @@ OTHER DEALINGS IN THE SOFTWARE.
   }
   async function sync() {
     const v = ++version;
-    const [rs, ms, ps, fs] = await Promise.all([
+    const [rs, ms, ps, fs, prefs] = await Promise.all([
       get(table("rooms").select()),
       get(table("members").select()),
       get(table("people").select()),
-      get(api.rpc("ch_feed")),
+      get(api.rpc("ch_feed")), social(),
     ]);
     if (v < applied) return;
     applied = v;
+    const becameVisible=!personal.speaker&&prefs.speaker;
+    personal=prefs;
     rooms = rs;
     members = ms;
     const prior = people[me.id];
@@ -1998,6 +2092,11 @@ OTHER DEALINGS IN THE SOFTWARE.
     )
       nav();
     feed = Object.fromEntries(fs.map((x) => [x.rid, x]));
+    if(becameVisible&&room===hall&&channel) {
+      const old=channel;
+      channel=null;
+      api.removeChannel(old).then(()=>{if(room===hall&&!channel&&!app.classList.contains("noRoom"))subscribeRoom(hall)});
+    }
     sidebar();
     header();
   }
@@ -2040,8 +2139,8 @@ function nav() {
         p,
         t,
         () => {
-          tab = t;
-          mode = "全部";
+          tab = t;blockList=false;
+          mode = "消息";
           $("query").value = "";
           $("query").placeholder =
             tab === "联系人"
@@ -2069,7 +2168,7 @@ function nav() {
     tabs.replaceChildren();
     $("heading").textContent = tab;
     const unread = rooms.reduce(
-      (s, r) => s + (mine(r.id)?.quiet ? 0 : Number(feed[r.id]?.unread || 0)),
+      (s, r) => s + (completed(r.id)||mine(r.id)?.quiet ? 0 : Number(feed[r.id]?.unread || 0)),
       0,
     );
     const entry = $("rail").querySelector("button");
@@ -2079,15 +2178,16 @@ function nav() {
     }
     document.title = (unread ? "(" + unread + ") " : "") + "轻聊";
     if (tab === "消息") {
-      for (const t of ["全部", "未读", "群聊", "私聊"])
+      for (const t of ["消息", "未读", "群聊", "私聊", "已完成"])
         btn(
           tabs,
           t,
           () => {
             mode = t;
             sidebar();
+            return hideCompleted();
           },
-          mode === t ? "on" : "",
+          (mode===t?"on ":"")+(t==="已完成"&&rooms.some(r=>completed(r.id)&&feed[r.id]?.unread)?"hasDone":"") ,
         );
       const order = (r) =>
         Number(!!mine(r.id)?.pinned) * 1e14 +
@@ -2098,6 +2198,7 @@ function nav() {
           label = title(r);
         if (
           !m ||
+          completed(r.id)!==(mode==="已完成") ||
           !label.toLowerCase().includes(q) ||
           (mode === "群聊" && r.kind === "dm") ||
           (mode === "私聊" && r.kind !== "dm") ||
@@ -2130,13 +2231,13 @@ function nav() {
         if (saved) l.firstElementChild.classList.add("draftFlag");
         if (f.unread)
           el(l, "span", "badge " + (m.quiet ? "grey" : ""), f.unread);
-        a.oncontextmenu = (e) => {
-          e.preventDefault();
-          run(() => settings(r));
-        };
+        bindRoomMenu(a,r);
       }
     } else if (tab === "联系人") {
-      for (const x of Object.values(people).filter(
+      btn(tabs,"＋ 添加联系人",addByHandle,"on");
+      btn(tabs,blockList?"返回联系人":"黑名单",()=>{blockList=!blockList;sidebar()});
+      const ids=blockList?personal.blocked:personal.contacts;
+      for (const x of Object.values(people).filter(x=>ids.includes(x.id)).sort((a,b)=>a.nick.localeCompare(b.nick,"zh-CN")).filter(
         (x) =>
           x.id !== me.id && (x.nick + "#" + x.handle).toLowerCase().includes(q),
       )) {
@@ -2162,7 +2263,7 @@ function nav() {
         tab === "收藏"
           ? "收藏的消息会保存在此设备"
           : tab === "联系人"
-            ? "加入群聊，认识新朋友"
+            ? q?"没有匹配的联系人":blockList?"黑名单为空":"通过完整个人编号或点击头像添加联系人"
             : "暂无匹配的会话",
       );
   }
@@ -2189,6 +2290,7 @@ function nav() {
             " 人正在查看" +
             (r.expires ? " · " + date(r.expires) + " 解散" : ""),
     );
+    draft.placeholder=room===hall&&!personal.speaker?"首次发言后，大厅成员可看到你的名片":"输入消息，或粘贴图片和文件";
     $("notice").hidden = !r.announcement;
     $("notice").textContent = "群公告　" + r.announcement;
   }
@@ -2218,7 +2320,9 @@ function nav() {
     if (busy || recording) return toast("请先完成当前操作");
     close();
     hideMention();railOpen(false);if (enter) app.classList.add("inside");
-    if (room === id) return bottom();
+    app.classList.remove("noRoom");
+    if (completed(id))mode="已完成";
+    if (room === id&&channel) { sidebar();return bottom(); }
     $("newer").onclick = bottom;
     if (room) {
       if (mine(room) && (file || reply || schedule || ttl))
@@ -2250,7 +2354,11 @@ function nav() {
     header();
     sidebar();
     stream.replaceChildren();
-    const ch = (channel = api.channel("chat:" + room, {
+    subscribeRoom(id);
+    await historyLoad(true);
+  }
+  function subscribeRoom(id){
+    const ch = (channel = api.channel("chat:" + id, {
       config: { private: true, presence: { key: me.id } },
     }));
     ch.on("presence", { event: "sync" }, () => {
@@ -2271,9 +2379,8 @@ function nav() {
         typingTimer = setTimeout(() => ($("typing").textContent = ""), 2400);
       })
       .subscribe((s) => {
-        if (s === "SUBSCRIBED" && room === id) ch.track({ active: true });
+        if (s === "SUBSCRIBED" && room === id && canAnnounce(id)) ch.track({ active: true });
       });
-    await historyLoad(true);
   }
 
   const near = () =>
@@ -3107,7 +3214,7 @@ let typingAt = 0;
     localStorage[store("draft" + room)] = draft.value;
     draft.style.height = "auto";
     draft.style.height = draft.scrollHeight + "px";
-    if (Date.now() - typingAt > 1600 && channel?.state === "joined") {
+    if (canAnnounce(room)&&Date.now() - typingAt > 1600 && channel?.state === "joined") {
       typingAt = Date.now();
       channel.send({
         type: "broadcast",
@@ -3161,6 +3268,7 @@ let typingAt = 0;
     if (busy || recording || (!msg.trim() && !file)) return;
     if (schedule && Date.parse(schedule) <= Date.now())
       return toast("定时时间已过，请重新设置");
+    if (current()?.kind==="dm"&&blocked(other(room)))return toast("请先解除拉黑");
     if (mine(room)?.muted) return toast("你已被禁言");
     busy = true;
     draft.disabled = $("send").disabled = true;
@@ -3215,7 +3323,7 @@ let typingAt = 0;
     await sync();
     tab = "消息";
     $("query").value = "";
-    mode = "全部";
+    mode = completed(id)?"已完成":"消息";
     nav();
     sidebar();
     await openRoom(id);
@@ -3307,7 +3415,14 @@ let typingAt = 0;
         }
       };
     }
-    if (current()?.kind !== "dm")
+    if(id!==botId){
+      if(blocked(id)){
+        btn(p,"解除拉黑",()=>relationship("unblock",id),"solid");return;
+      }
+      btn(p,personal.contacts.includes(id)?"移除联系人":"添加联系人",()=>relationship(personal.contacts.includes(id)?"remove":"add",id),"sub");
+      btn(p,"加入黑名单",()=>ask("拉黑 "+x.nick+"？","将移出联系人，双方无法互发私聊消息。共同群聊不受影响。",()=>relationship("block",id),"确认拉黑",true),"sub danger");
+    }
+    if (current()?.kind !== "dm"&&group(room).some(m=>m.person===id))
       btn(
         p,
         "在当前会话中提及",
@@ -3596,6 +3711,7 @@ let typingAt = 0;
   }
   function showMembers(r = current(), mention = false) {
     const p = pop(mention ? "提及成员" : "成员 · " + group(r.id).length);
+    if(r.id===hall)div(p,"muted","仅列出在大厅发过言的成员。首次发言后你的名片将对大厅成员可见。");
     const q = field(p, "搜索成员");
     const list = div(p, "");
     function draw() {
@@ -3668,6 +3784,7 @@ let typingAt = 0;
       () => action("quiet"),
       "sub",
     );
+    btn(p,completed(id)?"恢复到消息":"移至已完成",()=>roomAction(r,completed(id)?"restore":"complete"),"sub");
     btn(p, "查看成员", () => showMembers(r), "sub", "users");
     btn(p,"✦ 小沐 · AI 助手",()=>botPanel(r),"sub");btn(p, "定时发送列表", () => due(r), "sub", "clock");
     if (r.kind !== "group") return;
@@ -3869,7 +3986,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
       "发起私聊",
       () => {
         close();
-        tab = "联系人";
+        tab = "联系人";blockList=false;
         nav();
         $("query").value = "";
         sidebar();
