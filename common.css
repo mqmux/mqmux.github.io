@@ -1506,3 +1506,17 @@ dialog.qWriter{width:min(1160px,96vw);max-width:100vw;max-height:95dvh;padding:0
  .qWriter .qPanes :is(textarea,.qProof){padding:12px;height:54dvh;min-height:225px}
  .qWriter .qWrite input{font-size:16px}
 }
+
+.msg .bubble.sharedPost{padding:0;background:transparent;white-space:normal;width:min(348px,60vw)}
+.msg .postLink{display:block;color:var(--text);text-decoration:none;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:13px 15px 16px;box-shadow:0 2px 6px #15284c0a}
+.msg .postLink[href]:is(:hover,:focus-visible){border-color:var(--blue);box-shadow:0 3px 14px #275ae014}
+.postSource{display:flex;align-items:center;gap:9px;color:var(--blue);font-weight:700;font-size:14px;margin-bottom:10px}
+.postSource span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-weight:400}
+.postArrow{margin-left:auto;font-size:16px}
+.postLine{display:flex;gap:12px;align-items:flex-start}
+.postCopy{min-width:0;flex:1}
+.postCopy strong,.postSummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.45;font-size:16px}
+.postSummary{margin-top:6px;color:var(--muted);font-size:13px}
+.postArt{position:relative;display:grid;place-items:center;flex:none;width:29%;aspect-ratio:1;border-radius:10px;background:linear-gradient(140deg,var(--sel),var(--rail));color:var(--blue);font-size:26px;font-weight:700}
+.msg .postArt img{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;object-fit:cover;cursor:inherit}
+@media(max-width:760px){.msg .bubble.sharedPost{width:min(348px,calc(100vw - 106px))}.msg .postLink{padding:11px}.postCopy strong{font-size:15px}.postLine{gap:9px}}

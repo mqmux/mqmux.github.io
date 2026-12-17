@@ -736,6 +736,7 @@ function nav() {
     $("typing").textContent = "";
     header();
     sidebar();
+    watchCards.disconnect();
     stream.replaceChildren();
     subscribeRoom(id);
     await historyLoad(true);
@@ -1159,9 +1160,63 @@ function nav() {
         ? "消息已撤回"
         : x.body || x.filename;
   }
+  const cardCache=new Map();
+  function articleInfo(id){
+    const key=me.id+":"+id,old=cardCache.get(key);
+    if(old&&old.until>Date.now())return old.task;
+    const task=get(api.rpc("ask_api",{p:{op:"read",id}})).then(data=>{
+      const v=data.rows.find(row=>Number(row.id)===id);
+      if(!v)return null;
+      const plain=(v.body||"").replace(/!?\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/[#>*_~`|]/g,"").replace(/\s+/g," ").trim();
+      return {title:v.title||plain.slice(0,48),summary:v.title?plain.slice(0,130):plain.slice(48,178),
+        kind:({article:"文章",question:"提问",moment:"动态",poll:"投票",answer:"回答",comment:"评论"})[v.kind]||"分享",
+        author:v.ai?"小沐":v.nick||"轻问用户",cover:v.photos?.[0]};
+    }).catch(()=>{cardCache.delete(key);return undefined});
+    if(cardCache.size>=80)cardCache.delete(cardCache.keys().next().value);
+    cardCache.set(key,{task,until:Date.now()+180000});
+    return task;
+  }
+  const previews=new WeakMap();
+  const watchCards=new IntersectionObserver(list=>{
+    for(const item of list)if(item.isIntersecting){
+      watchCards.unobserve(item.target);
+      previews.get(item.target)?.();
+      previews.delete(item.target);
+    }
+  },{rootMargin:"280px"});
+  function shareCard(bubble,id,title){
+    bubble.classList.add("sharedPost");
+    const card=el(bubble,"a","postLink");
+    card.href="#post/"+id;
+    const top=div(card,"postSource","轻问");
+    const type=el(top,"span","","分享");
+    el(top,"span","postArrow","↗");
+    const line=div(card,"postLine"),copy=div(line,"postCopy");
+    const heading=el(copy,"strong","",title);
+    const summary=div(copy,"postSummary","点击查看原文");
+    const art=div(line,"postArt","问");
+    previews.set(card,async()=>{
+      const data=await articleInfo(id);
+      if(!card.isConnected)return;
+      if(!data){
+        if(data===null){heading.textContent="内容已删除或不可见";summary.textContent="暂时无法查看这条分享";card.removeAttribute("href")}
+        return;
+      }
+      type.textContent=data.kind+" · "+data.author;
+      heading.textContent=data.title;
+      summary.textContent=data.summary||"查看完整"+data.kind;
+      if(data.cover){
+        const img=el(art,"img");
+        img.alt="";img.onerror=()=>img.remove();
+        img.src=api.storage.from("light-ask").getPublicUrl(data.cover).data.publicUrl;
+      }
+    });
+    watchCards.observe(card);
+  }
   function paint() {
     if (!room) return;
     const y = stream.scrollTop;
+    watchCards.disconnect();
     stream.replaceChildren();
     if (more)
       btn(
@@ -1236,9 +1291,9 @@ function nav() {
         );
       }
       if (x.attachment) fileView(bubble, x);
-      const shared=/^\[轻问 #(\d+)\]/.exec(x.body||"");
-      if(shared)btn(bubble,"查看轻问内容 ↗",()=>location.hash="post/"+shared[1],"blue");
-      if (x.body) rich(x.attachment ? div(bubble, "caption") : bubble, x.body,x.sender===botId);
+      const shared=!x.attachment&&/^\[轻问 #([1-9]\d{0,14})\] ([\s\S]*?)\r?\nhttps?:\/\/\S+?#post\/\1\s*$/.exec(x.body||"");
+      if(shared)shareCard(bubble,Number(shared[1]),shared[2]);
+      else if (x.body) rich(x.attachment ? div(bubble, "caption") : bubble, x.body,x.sender===botId);
       bubble.oncontextmenu = (e) => {
         if (!getSelection().toString()) {
           e.preventDefault();
