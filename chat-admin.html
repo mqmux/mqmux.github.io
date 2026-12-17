@@ -670,7 +670,7 @@
         <div>
           <h1>管理员登录</h1>
           <p class="muted">
-            密钥仅在当前页面使用，刷新、关闭或闲置 30 分钟后需重新输入。
+            记住后将自动登录，仅建议在个人设备使用。点击「退出管理」清除本机凭证。
           </p>
         </div>
         <input
@@ -679,7 +679,14 @@
           placeholder="输入管理密钥"
           autocomplete="off"
           required
-        /><button class="primary">进入管理中心</button>
+        /><label class="row"
+          ><input
+            type="checkbox"
+            id="remember"
+            checked
+            style="width: 17px; height: 17px; accent-color: #779bff"
+          />在这台设备上记住登录</label
+        ><button class="primary">进入管理中心</button>
         <p id="error" class="red" hidden></p>
       </form>
     </section>
@@ -701,6 +708,25 @@
           </div>
           <button id="refresh">刷新</button>
         </header>
+        <div class="row toolbar" id="fileTabs" hidden>
+          <button id="bucketMode">全部存储</button
+          ><button id="messageMode">按消息查看</button>
+        </div>
+        <div class="row toolbar" id="bucketFilters" hidden>
+          <select id="bucketStatus" aria-label="引用状态">
+            <option value="">全部状态</option>
+            <option value="unused">所有未引用</option>
+            <option value="waiting">等待清理</option>
+            <option value="ready">可自动清理</option>
+            <option value="new">新上传</option>
+            <option value="linked">使用中</option></select
+          ><input
+            id="bucketQ"
+            type="search"
+            class="grow"
+            placeholder="搜索文件、路径或用户"
+          /><button id="searchBucket">查询</button>
+        </div>
         <div id="range" class="row toolbar">
           <button data-days="1">今天</button><button data-days="7">7 天</button
           ><button data-days="30">30 天</button
@@ -824,6 +850,7 @@
         if (!working) close();
       };
       function logout() {
+        remembered = false;
         key = "";
         ticket++;
         close();
@@ -839,8 +866,9 @@
         $("progress").hidden = true;
         $("key").focus();
       }
-      $("exit").onclick = logout;
+      $("exit").onclick = signOut;
       async function call(op, body = {}) {
+        const sentKey = key;
         const r = await fetch(
           "https://ozxwicvztlodsyddhcdz.supabase.co/functions/v1/chat-admin",
           {
@@ -856,7 +884,10 @@
         );
         const v = await r.json();
         if (!r.ok) {
-          if (r.status === 401) logout();
+          if (r.status === 401 && key === sentKey) {
+            if (saved() === sentKey) forgetLocal();
+            logout();
+          }
           throw Error(
             {
               invalid: "管理密钥不正确",
@@ -917,14 +948,26 @@
       }
       function setup(t, filters = {}) {
         tab = t;
+        inventory =
+          t === "files" &&
+          !filters.byPost &&
+          !filters.person &&
+          !filters.room &&
+          !filters.category;
+        $("fileTabs").hidden = t !== "files";
+        $("bucketFilters").hidden = !inventory;
+        $("bucketMode").classList.toggle("on", inventory);
+        $("messageMode").classList.toggle("on", !inventory);
+        $("bucketStatus").value = "";
+        $("bucketQ").value = "";
         page = 0;
         selected.clear();
         $("q").value = "";
         $("heading").textContent = tabs[t];
-        const list = ["messages", "files"].includes(t),
+        const list = !inventory && ["messages", "files"].includes(t),
           r = ["stats", "people", "rooms"].includes(t);
         $("range").hidden = !(r || list);
-        $("filters").hidden = t === "audit" || t === "ai";
+        $("filters").hidden = inventory || t === "audit" || t === "ai";
         $("category").hidden = !list;
         $("q").hidden = !list && !["people", "rooms"].includes(t);
         $("q").placeholder =
@@ -972,6 +1015,11 @@
         b.insertAdjacentHTML("afterbegin", icon(paths[i]));
       });
       function fields() {
+        if (inventory)
+          return {
+            status: $("bucketStatus").value,
+            q: $("bucketQ").value.trim(),
+          };
         const v = {};
         for (const id of ["room", "person", "category", "q", "start", "end"])
           if (!$(id).hidden) v[id] = $(id).value.trim();
@@ -991,7 +1039,7 @@
       $("refresh").onclick = () => run(query);
       $("clear").onclick = () => {
         period(7);
-        run(() => setup(tab));
+        run(() => setup(tab, { byPost: tab === "files" && !inventory }));
       };
       $("q").onkeydown = (e) => {
         if (e.key === "Enter" && !e.isComposing) run(query);
@@ -1012,11 +1060,15 @@
           const [d, items] = await Promise.all([
             call(
               "stats",
-              tab === "audit" || tab === "ai" || tab === "due" ? {} : params,
+              inventory || tab === "audit" || tab === "ai" || tab === "due"
+                ? {}
+                : params,
             ),
-            ["messages", "files", "audit", "due", "ai"].includes(tab)
-              ? call(tab, params)
-              : null,
+            inventory
+              ? call("inventory", params)
+              : ["messages", "files", "audit", "due", "ai"].includes(tab)
+                ? call(tab, params)
+                : null,
           ]);
           if (v !== ticket) return;
           data = d;
@@ -1036,7 +1088,7 @@
             f.person,
           );
           $("stamp").textContent =
-            (tab === "due" || tab === "ai" || tab === "audit"
+            (inventory || tab === "due" || tab === "ai" || tab === "audit"
               ? "全部日期"
               : f.start + " 至 " + f.end) +
             " · 北京时间 · 更新于 " +
@@ -1046,7 +1098,8 @@
               "on",
               f.end === today() && +b.dataset.days === days(),
             );
-          if (tab === "stats") dashboard();
+          if (inventory) storageList(items);
+          else if (tab === "stats") dashboard();
           else if (tab === "people" || tab === "rooms") directory();
           else if (tab === "ai") aiCenter(items);
           else listing(items);
@@ -1058,27 +1111,290 @@
         }
       }
       period(7);
-      $("login").onsubmit = async (e) => {
-        e.preventDefault();
-        const b = e.target.querySelector("button");
+
+      const loginSlot = "lightchat.admin.session.v1";
+      let remembered = false;
+      function saved() {
+        try {
+          return localStorage.getItem(loginSlot) || "";
+        } catch {
+          return "";
+        }
+      }
+      function forgetLocal() {
+        try {
+          localStorage.removeItem(loginSlot);
+        } catch {}
+      }
+      function signOut() {
+        const old = key;
+        if (old.startsWith("lc_session_"))
+          call("forget").catch(() =>
+            toast("本机已退出，网络异常，未能确认远端注销"),
+          );
+        forgetLocal();
+        logout();
+      }
+      window.addEventListener("storage", (e) => {
+        if (remembered && (e.key === loginSlot || !e.key) && saved() !== key)
+          logout();
+      });
+      async function signIn(restore = false) {
+        const b = $("login").querySelector("button");
+        if (b.disabled) return;
+        const input = restore ? saved() : $("key").value.trim();
+        if (!input) return;
         b.disabled = true;
+        $("key").disabled = true;
         $("error").hidden = true;
-        key = $("key").value.trim();
+        key = input;
+        b.textContent = "正在验证…";
         try {
           await setup("stats");
-          if (key) {
-            $("key").value = "";
-            $("app").hidden = false;
-            $("gate").hidden = true;
+          if (!key || key !== input) return;
+          remembered = restore;
+          if (!restore && $("remember").checked) {
+            try {
+              const { session } = await call("remember");
+              if (!session || key !== input) throw Error();
+              localStorage.setItem(loginSlot, session);
+              key = session;
+              remembered = true;
+            } catch {
+              if (!key) return;
+              toast("已登录，但未能记住此设备");
+            }
           }
+          if (!remembered) forgetLocal();
+          $("key").value = "";
+          $("app").hidden = false;
+          $("gate").hidden = true;
+          $("exit").title = remembered
+            ? "退出并清除此浏览器的登录凭证"
+            : "退出管理";
+          touch();
         } catch (err) {
           key = "";
           $("error").textContent = err.message;
           $("error").hidden = false;
         } finally {
           b.disabled = false;
+          $("key").disabled = false;
+          b.textContent = "进入管理中心";
         }
+      }
+      $("login").onsubmit = (e) => {
+        e.preventDefault();
+        return signIn();
       };
+      window.addEventListener("pageshow", () => {
+        if (!key && saved()) signIn(true);
+      });
+      let inventory = false;
+      const statuses = {
+        linked: "使用中",
+        new: "新上传",
+        waiting: "等待清理",
+        ready: "可自动清理",
+      };
+      $("bucketMode").onclick = () => run(() => navigate("files"));
+      $("messageMode").onclick = () =>
+        run(() => navigate("files", { byPost: true }));
+      $("bucketStatus").onchange = () => run(query);
+      $("searchBucket").onclick = () => run(query);
+      $("bucketQ").onkeydown = (e) => {
+        if (e.key === "Enter" && !e.isComposing) run(query);
+      };
+      function storageList(pack) {
+        if (!pack.rows) throw Error("暂时无法读取存储，请刷新重试");
+        const cards = div(view, "", "cards");
+        for (const [name, count, detail] of [
+          ["全部文件", pack.count, bytes(pack.bytes)],
+          ["使用中", pack.count - pack.unused, bytes(pack.bytes - pack.free)],
+          ["未引用", pack.unused, bytes(pack.free)],
+          ["满足自动清理条件", pack.ready, "上传已满 24 小时"],
+        ]) {
+          const item = el(cards, "article");
+          small(item, name);
+          el(item, "strong", count);
+          small(item, detail);
+        }
+        small(
+          view,
+          "每天北京时间 03:17 自动检查，清理上传满 24 小时且没有消息引用的文件，每批最多 500 个。文件年龄从上传时算起。新上传的文件保护 10 分钟。",
+        );
+        const h = row(view),
+          chosen = new Map(),
+          boxes = [];
+        const move = (n) => {
+          page += n;
+          return load(params);
+        };
+        small(
+          h,
+          pack.total +
+            " 个 · 第 " +
+            (page + 1) +
+            " / " +
+            Math.max(1, Math.ceil(pack.total / 50)) +
+            " 页",
+          "grow",
+        );
+        btn(h, "上一页", () => move(-1)).disabled = !page;
+        btn(h, "下一页", () => move(1)).disabled =
+          (page + 1) * 50 >= pack.total;
+        if (!pack.rows.length) return div(view, "没有匹配的文件", "empty");
+        const actions = row(view);
+        const all = btn(actions, "选中本页可清理文件", () => {
+          const every = boxes.every((b) => b.checked);
+          boxes.forEach((b) => {
+            b.checked = !every;
+            b.onchange();
+          });
+        });
+        const clear = btn(
+          actions,
+          "清理选中",
+          () => {
+            const items = [...chosen.values()];
+            if (!items.length) return;
+            const p = pop("永久清理未引用文件");
+            el(
+              p,
+              "p",
+              "已选择 " +
+                items.length +
+                " 个文件，共 " +
+                bytes(items.reduce((a, x) => a + x.bytes, 0)) +
+                "。删除后无法恢复，未发送草稿或外部链接也可能失效。",
+            );
+            const details = el(p, "details");
+            el(details, "summary", "查看待清理路径");
+            items.forEach((x) => el(details, "p", x.path));
+            const field = input(p, "输入「删除」确认");
+            const line = row(p);
+            btn(line, "取消", close);
+            const yes = btn(
+              line,
+              "永久删除",
+              async () => {
+                if (field.value !== "删除") throw Error("请输入「删除」");
+                if (working) return;
+                working = true;
+                modal
+                  .querySelectorAll("button")
+                  .forEach((b) => (b.disabled = true));
+                try {
+                  const res = await call("purge", {
+                    ids: items.map((x) => x.id),
+                    confirmed: "yes",
+                  });
+                  close();
+                  toast("已清理 " + res.count + " 个文件");
+                  await query();
+                } finally {
+                  working = false;
+                  modal
+                    .querySelectorAll("button")
+                    .forEach((b) => (b.disabled = false));
+                }
+              },
+              "danger",
+            );
+          },
+          "danger",
+        );
+        function update() {
+          clear.disabled = !chosen.size;
+          clear.textContent = "清理选中 (" + chosen.size + ")";
+          all.disabled = !boxes.length;
+          all.textContent =
+            chosen.size && chosen.size === boxes.length
+              ? "取消全选"
+              : "选中本页可清理文件";
+        }
+        const name = (x) => x.filename || x.path.split("/").pop();
+        const preview = async (x) => {
+          const p = pop("文件详情"),
+            v = revision;
+          el(
+            p,
+            "p",
+            name(x) +
+              "\n" +
+              statuses[x.status] +
+              " · " +
+              bytes(x.bytes) +
+              " · " +
+              (x.mime || "未知格式") +
+              "\n上传 " +
+              time(x.created),
+          );
+          el(p, "p", x.path, "muted");
+          if (x.post_key)
+            small(p, "关联消息 #" + x.post_key + " · 请从「按消息查看」管理");
+          const { url } = await call("object", { id: x.id });
+          if (v !== revision) return;
+          if (/^image\/(jpeg|png|webp|gif|avif)$/i.test(x.mime))
+            el(p, "img").src = url;
+          if (/^(audio|video)\//.test(x.mime)) {
+            const m = el(p, x.mime.split("/")[0]);
+            m.style.maxWidth = "100%";
+            m.controls = true;
+            m.src = url;
+          }
+          const a = el(p, "a", "打开原文件 · 链接有效期 90 秒", "accent");
+          a.href = url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+        };
+        const add = table([
+          "操作",
+          "文件与类型",
+          "占用空间",
+          "引用状态",
+          "上传时间",
+          "所属会话",
+          "发送者",
+        ]);
+        for (const x of pack.rows) {
+          add([
+            (td) => {
+              if (["waiting", "ready"].includes(x.status)) {
+                const b = el(td, "input");
+                b.type = "checkbox";
+                b.setAttribute("aria-label", "选择文件 " + name(x));
+                boxes.push(b);
+                b.onchange = () => {
+                  if (b.checked) chosen.set(x.id, x);
+                  else chosen.delete(x.id);
+                  update();
+                };
+              }
+              btn(td, "查看", () => preview(x));
+            },
+            (td) => {
+              div(td, name(x), "cut").title = x.path;
+              small(td, x.mime || "未知类型");
+            },
+            bytes(x.bytes),
+            (td) => {
+              el(td, "span", statuses[x.status], "pill");
+              if (x.post_key) small(td, "#" + x.post_key);
+            },
+            time(x.created),
+            (td) => {
+              div(td, title(x.rid), "cut");
+              small(td, x.rid.slice(0, 8));
+            },
+            (td) => {
+              div(td, nick(x.uid), "cut");
+              small(td, x.uid.slice(0, 8));
+            },
+          ]);
+        }
+        update();
+      }
 
       function aiCenter(pack) {
         const g = pack.settings,
@@ -2223,12 +2539,15 @@
       function touch() {
         clearTimeout(idle);
         idle = setTimeout(() => {
-          if (key && !working) logout();
+          if (key && !working && !remembered) logout();
         }, 1800000);
       }
       for (const e of ["keydown", "pointerdown", "wheel"])
         document.addEventListener(e, touch, { passive: true });
-      window.addEventListener("pagehide", logout);
+      window.addEventListener("pagehide", () => {
+        clearTimeout(idle);
+        logout();
+      });
     </script>
   </body>
 </html>
