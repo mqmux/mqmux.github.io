@@ -482,7 +482,7 @@
             () => {
               const p = pop(item.nick + " · 头像");
               const img = el(p, "img");
-              img.src = item.picture;
+              window.loadPortraitImage(img, item.picture);
               img.alt = item.nick;
               small(p, "用户编号 #" + item.handle + " · " + bytes(item.bytes));
             },
@@ -507,7 +507,7 @@
             state.className = "red grow";
           };
           img.alt = item.nick;
-          img.src = item.picture;
+          window.loadPortraitImage(img, item.picture);
         }
         if (pack.total > 24) {
           const r = row(view);

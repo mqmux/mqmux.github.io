@@ -1704,7 +1704,7 @@ let typingAt = 0;
         bitmap?.close();
       }
     };
-    img.src = src;
+    window.loadPortraitImage(img, src);
   }
   function copyHandle(p, x) {
     const b = btn(

@@ -1,5 +1,23 @@
 "use strict";
-window.Light=(()=>{
+window.loadPortraitImage = function(img, src) {
+  try {
+    const match = /^data:image\/(webp|png|jpeg);base64,/i.exec(src);
+    if (!match || src.length > 65536) throw Error("Invalid portrait");
+    const bytes = Uint8Array.from(atob(src.slice(match[0].length)), c => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], {type:"image/"+match[1]}));
+    const release = () => {
+      URL.revokeObjectURL(url);
+      img.removeEventListener("load", release);
+      img.removeEventListener("error", release);
+    };
+    img.addEventListener("load", release);
+    img.addEventListener("error", release);
+    img.src = url;
+  } catch {
+    img.dispatchEvent(new Event("error"));
+  }
+};
+if (window.supabase) window.Light=(()=>{
   const api = supabase.createClient(
     "https://ozxwicvztlodsyddhcdz.supabase.co",
     "sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS",
