@@ -1893,6 +1893,7 @@ OTHER DEALINGS IN THE SOFTWARE.
   }
   async function start(user) {
     me = user;
+    refreshLimit(true);
     await rpc("init", {
       arg: String(user.user_metadata?.nick || "").slice(0, 30),
     });
@@ -3017,9 +3018,32 @@ function nav() {
       }
     }
   }
-  function attach(f) {
+  const MB = 1048576;
+  let checkingFile = false, uploadLimit = 5 * MB, limitPending, limitReadAt = 0;
+  function refreshLimit(force = false) {
+    if (limitPending) return limitPending;
+    if (!force && Date.now() - limitReadAt < 30000) return Promise.resolve();
+    limitPending = get(api.rpc("ch_upload_limit").abortSignal(AbortSignal.timeout(6000)))
+      .then(n => {
+        if (!Number.isInteger(n) || n < MB || n > 50 * MB) return;
+        uploadLimit = n;
+        limitReadAt = Date.now();
+        clip.title = "图片或文件 · 单个最大 " + n / MB + " MB";
+        clip.setAttribute("aria-label", clip.title);
+      }).catch(() => {}).finally(() => { limitPending = null; });
+    return limitPending;
+  }
+  function sizeWarning() {
+    toast("附件不能为空，单个最大 " + uploadLimit / MB + " MB");
+  }
+  async function attach(f) {
     if (!f || busy) return;
-    if (f.size > 10485760 || !f.size) return toast("附件大小需为 1 B 至 10 MB");
+    const target = room;
+    if (checkingFile) return toast("正在检查附件大小");
+    checkingFile = true;
+    try { await refreshLimit(f.size > uploadLimit); } finally { checkingFile = false; }
+    if (busy || room !== target) return;
+    if (f.size > uploadLimit || !f.size) return sizeWarning();
     if (file) return toast("一次发送一个附件，请先移除已有附件");
     file = f;
     schedule = null;
@@ -3120,6 +3144,7 @@ let typingAt = 0;
   };
   async function send() {
     const msg = draft.value;
+    if (checkingFile) return toast("正在检查附件大小，请稍后发送");
     if (busy || recording || (!msg.trim() && !file)) return;
     if (schedule && Date.parse(schedule) <= Date.now())
       return toast("定时时间已过，请重新设置");
@@ -3130,6 +3155,10 @@ let typingAt = 0;
     try {
       let fileinfo = null;
       if (file) {
+        const selected = file, targetRoom = room;
+        await refreshLimit(true);
+        if (file !== selected || room !== targetRoom) return;
+        if (!file.size || file.size > uploadLimit) return sizeWarning();
         const path = room + "/" + me.id + "/" + crypto.randomUUID();
         await get(
           api.storage.from("ch-files").upload(path, file, {
@@ -3154,6 +3183,12 @@ let typingAt = 0;
       clearCompose();
       refresh(false);
       await historyLoad(true);
+    } catch (error) {
+      if (file && (Number(error.statusCode) === 413 || /exceeded.*size|too large/i.test(error.message))) {
+        await refreshLimit(true);
+        return sizeWarning();
+      }
+      throw error;
     } finally {
       busy = false;
       draft.disabled = $("send").disabled = false;
@@ -3885,7 +3920,10 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   });
   btn(tools, "@", () => showMembers(current(), true), "mini").title =
     "提及成员";
-  tool(tools, "clip", "图片或文件", () => $("file").click());
+  const clip = tool(tools, "clip", "图片或文件 · 单个最大 5 MB", () => {
+    refreshLimit();
+    $("file").click();
+  });
   tool(tools, "code", "代码块", () => {
     const s = draft.selectionStart;
     insert(
@@ -3985,6 +4023,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && me) { nav();
+      refreshLimit();
       document.title = "轻聊";
       refresh(true);
       seen();

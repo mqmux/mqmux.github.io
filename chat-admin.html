@@ -689,7 +689,7 @@
       @media (max-width: 760px) {
         #fileTabs {
           display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 5px;
         }
         #fileTabs button {
@@ -757,6 +757,7 @@
           <button id="bucketMode">聊天文件</button
           ><button id="avatarMode">用户头像</button
           ><button id="messageMode">按消息查看</button>
+          <button id="uploadLimit">上传限制</button>
         </div>
         <div class="row toolbar" id="bucketFilters" hidden>
           <select id="bucketKind" aria-label="文件类别">
@@ -1332,6 +1333,34 @@
         waiting: "等待清理",
         ready: "可自动清理",
       };
+      $("uploadLimit").onclick = () => run(async () => {
+        const config = await call("upload_limit");
+        const p = pop("聊天附件上传限制");
+        small(p, "适用于所有群聊和私聊的图片、文件及语音。已有文件和用户头像不受影响。");
+        const label = el(p, "label", "单个附件上限（MB）");
+        const field = el(p, "input");
+        field.type = "number";
+        field.inputMode = "numeric";
+        field.id = label.htmlFor = "limitMB";
+        field.min = 1;
+        field.max = 50;
+        field.step = 1;
+        field.value = config.mb;
+        small(p, "默认 5 MB，可设置为 1–50 的整数。保存后对新上传生效。");
+        const bar = row(p);
+        btn(bar, "填入默认值", () => { field.value = 5; });
+        const save = btn(bar, "保存", async () => {
+          const mb = field.valueAsNumber;
+          if (!Number.isInteger(mb) || mb < 1 || mb > 50) return toast("请输入 1 至 50 的整数");
+          save.disabled = true;
+          try {
+            const result = await call("upload_limit", { mb });
+            if (result.mb !== mb) throw Error("设置未生效，请刷新后重试");
+            if (p.isConnected) close();
+            toast("单个附件上限已设为 " + mb + " MB");
+          } finally { save.disabled = false; }
+        }, "on");
+      });
       $("bucketMode").onclick = () => run(() => navigate("files"));
       $("messageMode").onclick = () =>
         run(() => navigate("files", { byPost: true }));
