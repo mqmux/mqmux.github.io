@@ -1687,7 +1687,7 @@
               edits[k] = a;
             }
             function featureValues() {
-              const obj = {};
+              const obj = {...features};
               for (const [k, a] of Object.entries(edits)) {
                 if (a.type === "number" && (!a.value || !a.validity.valid))
                   throw Error("请核对模型参数范围");
@@ -1744,6 +1744,46 @@
             Object.values(config).filter((x) => x.enabled).length +
             " 个会话",
         );
+        const templates = {"assistant": ["基础人设", "你是小沐，轻聊中的 AI 助手。用用户的语言回答。"], "planning": ["工具选择", "天气优先用 weather，新闻和实时信息用 search。历史只用于补全地点、时间和指代，不继承之前的任务。用户追问漏掉的内容时只补充所问的内容。"], "result": ["工具结果整理", "根据以下工具结果回答，核对日期，资料不足时说明。不要假装执行其他动作。"], "weatherStyle": ["天气解读", "明确城市、目标日期、天气、温度和降水概率。区分预报与当前实况，按需给出出行建议。"], "paint": ["绘图提示词生成", "结合资料写一段适合绘画模型的具体画面提示词，限200字，不含私密信息。"], "paintStyle": ["绘图风格补充", ""], "photo": ["图片识别", "结合用户问题分析图片，只描述可见信息，不确定的地方请说明。"], "document": ["文件阅读", "以文件原文为依据，标明信息缺失，不推测未读取的部分。"], "translateStyle": ["备用翻译", "只返回译文，保留原文格式和专有名词。"], "refine": ["搜索词提炼", "结合上一步结果提取下一步公开检索关键词。"], "next": ["后续工具判断", "只在最新消息明确需要且任务尚未完成时追加工具。"], "participate": ["智能参与", "判断最新消息是否是需要助手参与的提问或请求。"], "memoryStyle": ["记忆摘要", "合并为不超过400字的事实摘要，保留关键结论和待办。"], "helpText": ["帮助回复", "可以直接问天气、搜索新闻、翻译、绘图、识图或读文件。也可以使用 /天气 深圳、/搜索 主题、/画图 描述。说“十分钟后提醒我喝水”可创建提醒，提醒在当前会话公开发送。"]};
+        btn(h,"提示词",()=>{
+          const p=pop("小沐 · 提示词管理");
+          small(p,"作用于所有会话的新请求。会话人设优先于全局人设。日期、工具格式、隐私约束由系统追加。");
+          const fields={}, f=g.features||{};
+          const desc=input(p,"全局人设",g.persona,800,true);
+          desc.rows=4;
+          const extra={router:["工具选择补充规则",""],summary:["摘要补充要求",""],judgePrompt:["智能参与补充规则",""]};
+          const filter=el(p,"input");filter.placeholder="查找提示词，如绘图、天气";
+          const groups=[];
+          for(const [id,[name,base]] of Object.entries({...templates,...extra})){
+            const value=(id in extra?f[id]:f.templates?.[id])??base;
+            const d=el(p,"details"), heading=el(d,"summary",name);
+            d.style.cssText="padding:12px;border:1px solid #8884;border-radius:10px";
+            heading.style.cursor="pointer";
+            groups.push({d,name});
+            const field=fields[id]=input(d,"",value,id in extra?500:1200,true);
+            field.rows=4;field.style.width="100%";field.setAttribute("aria-label",name);
+            const actions=row(d),status=small(actions,"","grow");
+            field.oninput=()=>{status.textContent=field.value.length+" / "+field.maxLength;heading.textContent=name+(field.value!==base?" · 已自定义":"")};
+            field.oninput();
+            btn(actions,"恢复默认",()=>{field.value=base;field.oninput()});
+            if(base)small(d,"默认 · "+base);
+          }
+          filter.oninput=()=>{for(const {d,name} of groups)d.hidden=!name.includes(filter.value.trim())};
+          const submit=btn(p,"保存提示词",async()=>{
+            const features={...f,templates:{}};
+            for(const [id,field] of Object.entries(fields)){
+              const text=field.value.trim();
+              if(id in extra)features[id]=text;
+              else if(text&&text!==templates[id][1])features.templates[id]=text;
+            }
+            submit.disabled=true;
+            try{
+              await call("ai",{opts:{enabled:g.enabled,auto:g.auto_tools,persona:desc.value,rpm:g.rpm,features}});
+              if(p.isConnected)close();
+              toast("提示词已保存");await query();
+            }finally{submit.disabled=false}
+          },"primary");
+        });
         const directory = el(view, "article", "", "stack"),
           r = row(directory);
         el(r, "h2", "会话设置", "grow");
@@ -1844,62 +1884,62 @@
           small(block, "按执行步骤计数，重试和备用服务分别统计。");
         }
         const top = row(view);
-        el(top, "h2", "回复日志", "grow");
-        small(top, "近 7 天 · 最近 100 条");
-        const errors = el(top, "select");
-        options(errors, [
-          ["", "全部状态"],
-          ["fail", "仅异常"],
-          ...Object.entries(tools),
-        ]);
-        errors.setAttribute("aria-label", "筛选回复日志");
-        function logs() {
-          while (top.nextSibling) top.nextSibling.remove();
-          const a = pack.logs.filter(
-            (x) =>
-              !errors.value ||
-              (errors.value === "fail" ? x.reason : x.tool === errors.value),
-          );
-          if (!a.length) return div(view, "暂无记录", "empty");
-          const add = table([
-            "时间",
-            "会话",
-            "处理方式",
-            "发言人",
-            "回复或原因",
-            "耗时",
-          ]);
-          for (const x of a)
-            add([
-              time(x.sent),
-              title(x.room),
-              tools[x.tool] || (!x.done ? "处理中" : "已取消"),
-              nick(x.sender),
-              (td) => {
-                if (x.reason) div(td, x.reason, "red");
-                div(td, x.answer || "—", "text");
-                if (x.calls?.length)
-                  btn(td, "执行详情 · " + x.calls.length, () => {
-                    const p = pop("执行详情 · " + title(x.room));
-                    small(p, time(x.sent) + " · 消息 #" + x.pid);
-                    for (const a of x.calls) {
-                      const z = row(p);
-                      div(z, stepNames[a.name] || a.name, "grow");
-                      small(z, (a.ms / 1000).toFixed(2) + " 秒");
-                      if (a.error) small(z, a.error, "red");
-                    }
-                    el(p, "p", x.answer || x.reason || "未回复");
-                  });
-              },
-              x.started && x.finished
-                ? (
-                    (Date.parse(x.finished) - Date.parse(x.started)) /
-                    1000
-                  ).toFixed(1) + " 秒"
-                : "—",
-            ]);
+        el(top,"h2","回复日志","grow");
+        small(top,"近 7 天 · 最近 100 条 · 北京时间");
+        const controls=row(view), roomSelect=el(controls,"select"), errors=el(controls,"select"), keyword=el(controls,"input");
+        keyword.placeholder="搜索提问、回复、用户或消息编号";keyword.className="grow";
+        options(roomSelect,[["","所有会话"],...[...new Set(pack.logs.map(x=>x.room))].map(id=>[id,title(id)])]);
+        options(errors,[["","全部状态"],["fail","异常或降级"],["pending","处理中"],...Object.entries(tools)]);
+        roomSelect.setAttribute("aria-label","筛选会话");errors.setAttribute("aria-label","筛选回复日志");
+        const summary=small(view,"");
+        const duration=(a,b)=>a&&b?Math.max(0,Date.parse(b)-Date.parse(a)):null;
+        const seconds=n=>n==null?"—":(n/1000).toFixed(2)+" 秒";
+        const failed=x=>x.reason||x.calls?.some(c=>c.error);
+        function inspect(x){
+          const p=pop("执行详情 · "+title(x.room));
+          small(p,time(x.sent)+" · "+nick(x.sender)+" · #"+x.pid);
+          const block=(label,text)=>{
+            el(p,"h3",label);
+            const n=div(p,text||"—");
+            n.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding:12px;background:#8881;border-radius:10px";
+          };
+          block("用户原文",x.question||x.input_file||"消息已撤回或无正文");
+          if(x.input_file)small(p,"附件 · "+x.input_file);
+          small(p,"排队 "+seconds(duration(x.sent,x.started))+"　执行 "+seconds(duration(x.started,x.finished))+"　总计 "+seconds(duration(x.sent,x.finished)));
+          if(x.reason)div(p,x.reason,"red");
+          for(const [i,a] of (x.calls||[]).entries()){
+            const z=row(p);
+            div(z,(i+1)+" · "+(stepNames[a.name]||a.name),"grow");
+            small(z,seconds(a.ms));
+            if(a.error)small(z,a.error,"red");
+            if(a.tools?.length)small(p,"计划 · "+a.tools.map(k=>stepNames[k]||k).join(" → "));
+            if(a.filtered)small(p,"已跳过绘图 · "+a.filtered);
+            if(a.bytes)small(p,"生成图片 · "+bytes(a.bytes));
+            if(a.chars)small(p,"返回 "+a.chars+" 字符");
+          }
+          block("回复"+(x.answer_id?" #"+x.answer_id:""),x.answer||(!x.done?"正在处理":x.reason||"没有可显示的回复"));
+          if(x.output_file)small(p,"输出附件 · "+x.output_file+" · "+bytes(x.output_bytes||0));
+          else if(x.tool==="draw"&&x.answer_id)small(p,"当前消息未关联图片，可能已清理或生成失败。");
         }
-        errors.onchange = logs;
+        function logs(){
+          while(summary.nextSibling)summary.nextSibling.remove();
+          const search=keyword.value.trim().toLowerCase();
+          const items=pack.logs.filter(x=>(!roomSelect.value||roomSelect.value===x.room)&&
+            (!errors.value||(errors.value==="fail"?failed(x):errors.value==="pending"?!x.done:x.tool===errors.value||x.calls?.some(a=>a.name===errors.value)))&&
+            [x.question,x.answer,x.pid,nick(x.sender),x.reason].join(" ").toLowerCase().includes(search));
+          const times=items.map(x=>duration(x.sent,x.finished)).filter(v=>v!=null);
+          summary.textContent=items.length+" 条 · 异常或降级 "+items.filter(failed).length+" · 平均总耗时 "+seconds(times.length?times.reduce((s,n)=>s+n,0)/times.length:null);
+          if(!items.length)return div(view,"暂无匹配记录","empty");
+          const add=table(["时间 / 会话","发言人 / 原文","执行步骤","回复或原因","总耗时"]);
+          for(const x of items)add([
+            td=>{div(td,time(x.sent));small(td,title(x.room))},
+            td=>{small(td,nick(x.sender)+" · #"+x.pid);div(td,(x.question||x.input_file||"—").slice(0,100),"text")},
+            td=>{div(td,tools[x.tool]||(!x.done?"处理中":"已取消"));small(td,(x.calls||[]).map(a=>stepNames[a.name]||a.name).join(" → ")||"—")},
+            td=>{if(x.reason)div(td,x.reason,"red");div(td,(x.answer||"—").slice(0,130),"text");btn(td,"执行详情",()=>inspect(x))},
+            seconds(duration(x.sent,x.finished))
+          ]);
+        }
+        errors.onchange=roomSelect.onchange=keyword.oninput=logs;
         logs();
       }
 
