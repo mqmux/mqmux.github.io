@@ -644,9 +644,19 @@ function nav() {
     if (!r) return;
     const p = $("roomHead");
     p.replaceChildren();
-    avatar(p, r);
+    const face=avatar(p,r);
+    if(r.kind==="dm"){
+      const peer=other(r.id);
+      face.setAttribute("role","button");
+      face.setAttribute("aria-label","查看个人名片");
+      face.tabIndex=0;
+      face.onclick=()=>person(peer);
+      face.onkeydown=e=>{
+        if(e.key==="Enter"||e.key===" "){e.preventDefault();face.click()}
+      };
+    }
     const h = div(p, "grow");
-    if(r.expires)el(h,"small","qTemp","临时 · "+remaining(r.expires)+(r.kind==="dm"?" 后销毁，发言续期":" 后解散"));
+    if(r.expires&&r.kind!=="dm")el(h,"small","qTemp","临时 · "+remaining(r.expires)+" 后解散");
     el(h, "h2", "cut", title(r)+(aiState?.running&&aiState.enabled&&!aiState.direct?"  ·  ✦ 小沐":""));
     div(
       h,
@@ -1729,6 +1739,10 @@ let typingAt = 0;
       info = div(d, "grow");
     div(info, "cut personName", x.nick);
     copyHandle(info, x);
+    const dm=rooms.find(r=>r.kind==="dm"&&r.expires&&other(r.id)===id);
+    if(dm)div(p,"qTemp",Date.parse(dm.expires)>Date.now()
+      ?"临时私聊 · "+remaining(dm.expires)+" 后销毁，发言续期"
+      :"临时私聊 · 已到期，等待清理");
     div(p, "signature", x.bio || "暂未设置个性签名");
     if (x.avatar_rev) {
       face.title = "查看头像";
@@ -2541,7 +2555,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
     if(e.key==="Enter"&&!e.isComposing&&e.target.value.trim())location.hash="search/"+encodeURIComponent(e.target.value.trim())
   });
   Light.ask({renderPortrait,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
-  setInterval(()=>{if(!document.hidden&&current()?.expires&&room)header()},60000);
+  setInterval(()=>{if(!document.hidden&&current()?.expires&&current().kind!=="dm"&&room)header()},60000);
   api.auth.onAuthStateChange((event, s) => {
     if (me && (event === "SIGNED_OUT" || (s && s.user.id !== me.id)))
       location.reload();

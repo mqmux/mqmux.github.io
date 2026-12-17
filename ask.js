@@ -175,6 +175,9 @@ Light.ask=ctx=>{
       nav(left,modes[k],"ask/"+k,(hash==="ask"&&k==="recommend")||hash==="ask/"+k?"qOn":"")
     }
     if(can)nav(left,"通知中心","notifications");
+    const active=left.querySelector(".qOn");
+    if(active&&matchMedia("(max-width:760px)").matches)
+      left.scrollLeft=active.getBoundingClientRect().left-left.getBoundingClientRect().left-(left.clientWidth-active.offsetWidth)/2;
     const topBox=div(side,"qCard");
     el(topBox,"h3","",can?"创作中心":"欢迎来到轻问");
     if(can){

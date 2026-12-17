@@ -76,9 +76,14 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
  function inp(t,val="",type="text"){let i=el(form,"input");i.type=type;i.placeholder=t;i.ariaLabel=t;i.value=val;return i}
  const title=inp("标题",initial.title??(editing?x.title:""));title.maxLength=150;
  title.hidden=reply||kind==="moment"||editing&&!x.title;
- const tools=div(form,"qTools"),body=el(form,"textarea");
+ const dialog=d.closest("dialog");
+ dialog.classList.add("qWriter");
+ const modes=div(dialog.querySelector(".head"),"qTools qModes");
+ modes.after(dialog.querySelector(".head > button"));
+ const tools=div(form,"qTools qFormats"),panes=div(form,"qPanes"),body=el(panes,"textarea");
+ body.setAttribute("aria-label","Markdown 正文");
  body.value=seed||initial.body||(editing?x.body:"");body.placeholder="写下你的想法，支持 Markdown、粘贴或拖入图片";body.maxLength=32000;
- const preview=div(form,"qCard");preview.hidden=true;
+ const preview=div(panes,"qCard qProof");preview.hidden=true;
  const tags=inp("话题，用空格分隔",initial.tags||"");tags.hidden=editing||reply;tags.maxLength=150;
  const options=inp("投票选项，用 | 分隔",initial.options||""),deadline=inp("截止时间",initial.deadline||"","datetime-local"),multi=el(form,"select");
  for(const t of ["单选","多选"])el(multi,"option","",t);multi.selectedIndex=initial.multi?1:0;
@@ -88,10 +93,47 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
  const tip=div(form,"qInfo"),bar=div(form,"qTools");let photos=initial.photos||[],uploads=0;
  function snap(){return {body:body.value,title:title.value,tags:tags.value,options:options.value,deadline:deadline.value,multi:!!multi.selectedIndex,publish:schedule.value,photos}}
  function cache(){try{localStorage.setItem(key,JSON.stringify(snap()));tip.textContent=body.value.length+" 字 · 草稿已保存至此浏览器"}catch{tip.textContent="草稿保存失败，请检查浏览器空间"}}
+ let mode="编辑",timer;
+ const wide=matchMedia("(min-width:900px)");
+ function render(){
+   clearTimeout(timer);
+   preview.replaceChildren();
+   if(body.value)rich(preview,body.value);
+   else div(preview,"qInfo","输入正文后在这里预览");
+ }
+ function switchMode(next){
+   mode=next;
+   tools.hidden=body.hidden=mode==="预览";preview.hidden=mode==="编辑";
+   panes.classList.toggle("split",mode==="分栏");
+   for(const b of modes.children){
+     b.classList.toggle("qOn",b.textContent===mode);
+     b.setAttribute("aria-pressed",b.textContent===mode);
+   }
+   if(!preview.hidden)render();
+ }
+ for(const label of ["编辑","分栏","预览"])btn(modes,label,()=>switchMode(label));
+ switchMode("编辑");
+ const resize=()=>{if(!wide.matches&&mode==="分栏")switchMode("编辑")};
+ wide.addEventListener("change",resize);
+ dialog.addEventListener("close",()=>{wide.removeEventListener("change",resize);clearTimeout(timer)},{once:true});
  form.oninput=cache;
- for(const [name,l,r] of [["标题","\n## ",""],["粗体","**","**"],["引用","\n> ",""],["代码","\n```js\n","\n```\n"],["链接","[","](https://)"]])
- btn(tools,name,()=>{body.setRangeText(l+(body.value.slice(body.selectionStart,body.selectionEnd)||"内容")+r,body.selectionStart,body.selectionEnd,"end");body.focus();cache()});
- btn(tools,"预览",()=>{body.hidden=!body.hidden;preview.hidden=!body.hidden;preview.replaceChildren();if(!preview.hidden)rich(preview,body.value)});
+ body.oninput=()=>{if(mode==="分栏"){clearTimeout(timer);timer=setTimeout(render,180)}};
+ function insert(left,right,sample="内容"){
+   if(mode==="预览")switchMode("编辑");
+   const a=body.selectionStart,b=body.selectionEnd,selected=body.value.slice(a,b)||sample;
+   if(left.startsWith("\n")&&(!a||body.value[a-1]==="\n"))left=left.slice(1);
+   if(body.value.length-b+a+left.length+selected.length+right.length>body.maxLength)return toast("正文长度超限");
+   body.setRangeText(left+selected+right,a,b,"end");
+   body.focus();body.setSelectionRange(a+left.length,a+left.length+selected.length);
+   cache();if(mode==="分栏")render();
+ }
+ const formats=[["标题","\n## ","","小标题"],["粗体","**","**"],["斜体","*","*"],["删除线","~~","~~"],["引用","\n> ",""],["列表","\n- ",""],["编号","\n1. ",""],["行内代码","`","`"],["代码","\n```\n","\n```\n"],["链接","[","](https://)"],["表格","\n| "," | 数值 |\n| --- | --- |\n| 示例 | 1 |\n","项目"],["分隔线","\n\n---\n\n","",""]];
+ for(const [label,...args] of formats)btn(tools,label,()=>insert(...args));
+ body.addEventListener("keydown",e=>{
+   if(!(e.ctrlKey||e.metaKey)||e.altKey||e.isComposing)return;
+   const f=formats[({b:1,i:2,k:9})[e.key.toLowerCase()]];
+   if(f){e.preventDefault();insert(...f.slice(1))}
+ });
  function paint(){images.replaceChildren();for(const path of photos){const img=el(images,"img");img.src=api.storage.from("light-ask").getPublicUrl(path).data.publicUrl;img.title="点击移除";img.onclick=()=>{photos=photos.filter(v=>v!==path);paint();cache()}}}
  paint();
  async function upload(batch){
@@ -123,11 +165,11 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
   if(tgt.hidden)continue;
   const b=btn(tools,"✦ "+label,async()=>{if(!body.value.trim())return;b.disabled=true;try{
     const text=await ai(label,body.value);
-    if(tgt===body){preview.replaceChildren();preview.hidden=false;rich(preview,text);if(label!=="审核建议")btn(preview,"采用整理结果",()=>{body.value=text;cache();body.hidden=false;preview.hidden=true},"solid")}
+    if(tgt===body){switchMode(wide.matches?"分栏":"预览");preview.replaceChildren();rich(preview,text);if(label!=="审核建议")btn(preview,"采用整理结果",()=>{body.value=text;cache();switchMode("编辑")},"solid")}
     else{tgt.value=text.slice(0,150);cache()}
   }finally{b.disabled=false}})
  }
- btn(bar,"清空草稿",()=>{localStorage.removeItem(key);body.value=tags.value=title.value=options.value=schedule.value="";photos=[];paint();tip.textContent="草稿已清空"});
+ btn(bar,"清空草稿",()=>{localStorage.removeItem(key);body.value=tags.value=title.value=options.value=schedule.value="";photos=[];paint();switchMode("编辑");tip.textContent="草稿已清空"});
  const publish=btn(bar,editing?"保存修改":"发布",async()=>{
    if(uploads)return toast("请等待图片上传完成");
    const a=snap();if(!a.body.trim()||(!title.hidden&&!a.title.trim()))return toast("请填写标题和正文");
