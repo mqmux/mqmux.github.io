@@ -1922,7 +1922,7 @@ OTHER DEALINGS IN THE SOFTWARE.
       p,
       "hint",
       guest
-        ? "游客身份保存在当前浏览器，退出或清除站点数据后无法找回。"
+        ? "游客仅限当前浏览器，久未活跃会清理。可在个人资料中转为正式账号。"
         : "账号不区分大小写，无需邮箱。请妥善保存密码，暂不支持自助找回。",
     );
     f.onsubmit = async (e) => {
@@ -1973,7 +1973,7 @@ OTHER DEALINGS IN THE SOFTWARE.
         );
         if (pass) pass.value = "";
         if (confirm) confirm.value = "";
-        await start(data.user);
+        try{await start(data.user)}catch{recovery()}
       } catch (e) {
         err.hidden = false;
         err.textContent = created
@@ -1992,6 +1992,7 @@ OTHER DEALINGS IN THE SOFTWARE.
     await rpc("init", {
       arg: String(user.user_metadata?.nick || "").slice(0, 30),
     });
+    if(me.is_anonymous) guestSeen();
     let id = localStorage[store("room")],
       invited = false;
     if (invite())
@@ -3441,6 +3442,42 @@ let typingAt = 0;
       "chat",
     );
   }
+  let guestRules, guestLast=0;
+  async function guestSeen(){
+    if(!me?.is_anonymous||document.hidden||Date.now()-guestLast<60000)return;
+    guestLast=Date.now();
+    try{guestRules=await get(api.rpc("ch_guest_seen",{}))}
+    catch{guestLast=0}
+  }
+  setInterval(guestSeen,120000);
+  document.addEventListener("visibilitychange",guestSeen);
+  window.addEventListener("online",guestSeen);
+  function upgradeGuest(){
+    const d=pop("转为正式账号");
+    div(d,"hint","保留编号、好友、聊天记录和头像。设置后可在其他设备登录。");
+    const user=field(d,"账号（3–24 位字母、数字或下划线）"),
+      pass=field(d,"密码（至少 8 位）","","password"),again=field(d,"再次输入密码","","password");
+    user.autocomplete="username";pass.autocomplete=again.autocomplete="new-password";
+    const error=div(d,"hint");error.setAttribute("role","alert");
+    const go=btn(d,"确认转为正式账号",async()=>{
+      const username=user.value.trim().toLowerCase(),password=pass.value;
+      if(!/^[a-z0-9_]{3,24}$/.test(username))return error.textContent="请检查账号格式";
+      if(password.length<8||new TextEncoder().encode(password).length>72)return error.textContent="密码至少 8 位，最长 72 字节";
+      if(password!==again.value)return error.textContent="两次密码不一致";
+      go.disabled=true;error.textContent="正在设置…";
+      try{
+        const {error:e,data}=await api.functions.invoke("ch-register",{body:{username,password,nick:"guest",upgrade:true}});
+        if(e||data?.result!=="upgraded"){
+          error.textContent=({409:"该账号已被使用，请稍后换一个",423:"请等待 30 秒后重试",429:"操作过于频繁，请稍后重试",401:"登录已过期，请刷新"})[e?.context?.status]||"暂未确认结果，请刷新后查看个人资料";return;
+        }
+        pass.value=again.value="";
+        const {error:bad}=await api.auth.refreshSession();
+        if(bad){error.textContent="已转正，请使用新账号和密码重新登录";return}
+        location.reload();
+      }catch{error.textContent="连接异常，请刷新后核对账号状态"}
+      finally{go.disabled=false}
+    },"primary");
+  }
   function profile() {
     const p = pop("我的资料"),
       x = people[me.id],
@@ -3460,6 +3497,11 @@ let typingAt = 0;
       me.is_anonymous ? "游客" : me.email.split("@")[0],
     );
     copyHandle(info, x);
+    if(me.is_anonymous){
+      const duration=n=>n%60?n+" 分钟":n/60+" 小时";
+      div(p,"hint",guestRules?.enabled?"游客未活跃满 "+duration(guestRules.idle)+" 后清理，有聊天等数据则为 "+duration(guestRules.active)+"。":"游客身份仅保存在当前浏览器。");
+      btn(p,"设置账号和密码 · 转为正式账号",upgradeGuest,"primary");
+    }
     const actions = div(info, "flex faceActions");
     btn(actions, "更换头像", () => pick.click(), "blue");
     let photo = null,
@@ -3936,7 +3978,7 @@ async function botPanel(r){
 async function botChat(){const id=await rpc("dm",{target:botId});close();await enter(id)}
   function newChat() {
     const p = pop("发起聊天");btn(p,"✦ 和小沐聊天 · MemOS",botChat,"sub");
-    btn(
+    if(me.is_anonymous)btn(p,"转为正式账号后可建群",upgradeGuest,"sub");else btn(
       p,
       "新建群聊",
       () => {
@@ -4187,6 +4229,13 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   scheduleLayout();
 })(app, stream, draft);
 
+  function recovery(){
+    const p=$("login");p.replaceChildren();$("welcome").hidden=false;app.hidden=true;
+    div(p,"hint","未能加载聊天数据，登录身份可能仍然有效。请检查网络后重试。");
+    btn(p,"重新连接",()=>location.reload(),"primary");
+    btn(p,"返回登录选择",()=>login("登录"),"sub");
+    window.addEventListener("online",()=>{if(p.querySelector("button")&&app.hidden&&!p.querySelector("form"))location.reload()},{once:true});
+  }
   api.auth.onAuthStateChange((event, s) => {
     if (me && (event === "SIGNED_OUT" || (s && s.user.id !== me.id)))
       location.reload();
@@ -4213,11 +4262,12 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   (async () => {
     try {
       const { session } = await get(api.auth.getSession());
-      if (session) await start(session.user);
+      if (session) {await get(api.auth.getUser());await start(session.user);}
       else login();
     } catch (e) {
-      login();
-      toast(explain(e));
+      if([401,403,404].includes(e.status)&&/user_not_found|session_not_found|bad_jwt|user_banned/.test(e.code||"")){
+        await api.auth.signOut({scope:"local"}).catch(()=>{});login("登录");toast("原登录身份已失效，请重新登录");
+      }else recovery();
     }
   })();
 })();

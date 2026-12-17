@@ -1119,7 +1119,7 @@
             (!f.start || !f.end || f.start > f.end || days() > 366)
           )
             throw Error("请选取有效日期，最多 366 天");
-          const [d, items] = await Promise.all([
+          const [d, items, life] = await Promise.all([
             call(
               "stats",
               inventory || tab === "audit" || tab === "ai" || tab === "due"
@@ -1131,9 +1131,10 @@
               : ["messages", "files", "audit", "due", "ai"].includes(tab)
                 ? call(tab, params)
                 : null,
+            tab==="people"?call("guest_info"):null,
           ]);
           if (v !== ticket) return;
-          data = d;
+          data = d;data.life=life;
           people = Object.fromEntries(d.people.map((x) => [x.id, x]));
           rooms = Object.fromEntries(d.rooms.map((x) => [x.id, x]));
           options(
@@ -2107,9 +2108,56 @@
           },
         );
       }
+      let guestFilter="all";
+      function guestPanel(){
+        const {rules,users,history}=data.life;
+        const list=Object.values(users||{}), expired=list.filter(g=>Date.parse(g.expires)<=Date.now());
+        const panel=div(view,"","surface");panel.style.padding="14px";
+        const head=row(panel),ttl=n=>n%60?n+" 分钟":n/60+" 小时";
+        small(head,"游客 "+list.length+" · 已到期 "+expired.length+" · "+(rules.enabled?"每 5 分钟检查":"自动清理已暂停"),"grow");
+        const filters=row(panel);
+        for(const [id,label] of [["all","全部"],["member","正式"],["guest","游客"],["due","到期"],["kept","受保护"]]){
+          btn(filters,label,()=>{guestFilter=id;view.replaceChildren();directory()},guestFilter===id?"on":"");
+        }
+        small(panel,"未活跃期限 · 空账号 "+ttl(rules.idle)+" · 有数据 "+ttl(rules.active)+" · 正式账号不清理");
+        const bar=row(panel);
+        btn(bar,"清理设置",()=>{
+          const p=pop("游客清理设置");
+          const sw=el(p,"select");options(sw,[["on","自动清理"],["off","暂停自动清理"]]);sw.value=rules.enabled?"on":"off";
+          const idle=input(p,"空账号 · 分钟",rules.idle),active=input(p,"有聊天或其他数据 · 分钟",rules.active);
+          idle.type=active.type="number";
+          small(p,"按最后活跃时间计算，缩短期限可能使现有游客在下次检查时被清理。保留、群主和待发送任务受保护。");
+          btn(p,"保存设置",async()=>{
+            const a=+idle.value,b=+active.value;
+            if(!Number.isInteger(a)||!Number.isInteger(b)||a<10||b<a||b>525600)throw Error("请输入 10 至 525600 分钟的整数，有数据期限不能小于空账号");
+            await call("guest_rules",{idle:a,active:b,enabled:sw.value==="on"});close();await query();
+          },"on");
+        });
+        btn(bar,"清理记录",()=>{
+          const p=pop("游客清理记录");
+          small(p,"最近 90 天 · 最多 100 条");
+          for(const x of history||[])div(p,time(x.at)+" · #"+x.handle+" · "+x.reason+" · "+(x.manual?"手动":"自动"));
+          if(!history?.length)div(p,"暂无清理记录");
+        });
+        btn(bar,"清理到期游客",()=>{
+          const targets=expired.slice(0,100);
+          const p=pop("清理到期游客");
+          div(p,"本次检查以下 "+targets.length+" 个账号，删除后不可恢复。重新活跃的账号会跳过。");
+          small(p,targets.map(x=>"#"+x.handle).join(" · "));
+          btn(p,"确认清理",async()=>{
+            const out=await call("guest_clean",{targets:targets.map(x=>x.uid)});
+            close();await query();toast("已清理 "+out.count+" 个游客");
+          },"danger");
+        }).disabled=!expired.length;
+      }
       function directory() {
+        if(tab==="people")guestPanel();
         const u = tab === "people",
-          items = data[tab].filter((x) =>
+          items = data[tab].filter(x=>{
+            if(!u||guestFilter==="all")return true;
+            const g=data.life.users?.[x.id];
+            return guestFilter==="member"?!x.guest:guestFilter==="guest"?x.guest:guestFilter==="due"?Date.parse(g?.expires)<=Date.now():!!g?.protected;
+          }).filter((x) =>
             [x.nick, x.handle, x.account, x.title, x.id]
               .join(" ")
               .toLowerCase()
@@ -2129,6 +2177,7 @@
               "昵称",
               "编号",
               "账号",
+              "游客活跃记录","预计清理","清理类别",
               "发言",
               "日均",
               "活跃天数",
@@ -2152,6 +2201,7 @@
                 x.nick,
                 x.handle,
                 x.account || (x.guest ? "游客" : "邮箱账号"),
+                ...((g)=>g?[time(g.seen),g.protected||(!data.life.rules.enabled?"已暂停":time(g.expires)),g.rich?"有数据":"空账号"]:["—","—","—"])(data.life.users?.[x.id]),
                 x.n,
                 (x.n / days()).toFixed(1),
                 x.active_days,
@@ -2186,6 +2236,12 @@
             add([
               (td) => {
                 btn(td, "管理", () => (u ? profile(x) : roomPanel(x)), "on");
+                const g=u&&data.life.users?.[x.id];
+                if(g)btn(td,g.keep?"取消保留":"永久保留",async()=>{
+                  const change=async()=>{await call("guest_keep",{person:x.id,keep:!g.keep});close();await query()};
+                  if(!g.keep)return change();
+                  const p=pop("取消保留");div(p,"若已超过期限，该游客可能在下次检查时被清理。");btn(p,"确认取消",change,"danger");
+                });
                 btn(td, "记录", () =>
                   navigate(
                     "messages",
