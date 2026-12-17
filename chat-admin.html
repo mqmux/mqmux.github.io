@@ -1091,6 +1091,10 @@
         };
         const tools = {
           chat: "文字回复",
+          weather: "天气预报",
+          file: "阅读文件",
+          translate: "翻译",
+          remind: "定时提醒",
           search: "联网搜索",
           vision: "图片识别",
           draw: "生成图片",
@@ -1129,7 +1133,79 @@
               800,
               true,
             );
-            desc.rows = 4;
+            desc.rows = 3;
+            const features = g.features || {},
+              edits = {};
+            const section = (label) => {
+              const z = el(p, "details");
+              const h = el(z, "summary", label);
+              h.style.cssText = "cursor:pointer;font-weight:600;padding:10px 0";
+              return div(z, "", "stack");
+            };
+            const toolBox = section("单项工具与记忆");
+            for (const [k, t] of Object.entries({
+              weather: "Open-Meteo 天气",
+              search: "联网搜索",
+              backup: "Parallel 备用搜索",
+              translate: "专用翻译",
+              file: "文件阅读",
+              draw: "生成图片",
+              vision: "图片识别",
+              remind: "定时提醒",
+              memory: "滚动记忆摘要",
+            })) {
+              const v = toggle(t, features[k] !== false);
+              toolBox.append(v.parentElement);
+              edits[k] = v;
+            }
+            small(
+              toolBox,
+              "关闭提醒会暂停投递，重新开启时补发。关闭摘要后停止生成和使用，单个会话可重置记忆。",
+            );
+            const paramsBox = section("模型与任务参数");
+            for (const [k, t, v, min, max, step] of [
+              ["rounds", "单次工具步骤上限", 3, 1, 5, 1],
+              ["judgeHistory", "智能参与参考消息数", 4, 1, 20, 1],
+              ["temp", "回复随机度", 0.5, 0, 1, 0.1],
+              ["tokens", "回复长度上限（Token）", 2000, 128, 3000, 1],
+            ]) {
+              const a = input(
+                paramsBox,
+                t + " · " + min + "–" + max,
+                String(features[k] ?? v),
+              );
+              a.type = "number";
+              a.min = min;
+              a.max = max;
+              a.step = step;
+              edits[k] = a;
+            }
+            small(paramsBox, "判断能读取的消息数同时受会话上下文上限约束。");
+            const box = section("自定义提示词");
+            for (const [k, t] of Object.entries({
+              router: "工具选择补充规则",
+              summary: "摘要补充要求",
+              judgePrompt: "智能参与判断规则",
+            })) {
+              const a = input(box, t, features[k] || "", 500, true);
+              a.rows = 3;
+              edits[k] = a;
+            }
+            function featureValues() {
+              const obj = {};
+              for (const [k, a] of Object.entries(edits)) {
+                if (a.type === "number" && (!a.value || !a.validity.valid))
+                  throw Error("请核对模型参数范围");
+                obj[k] =
+                  a.type === "checkbox"
+                    ? a.checked
+                    : a.type === "number"
+                      ? Number(a.value)
+                      : a.value;
+              }
+              return obj;
+            }
+
             const rpm = input(p, "每人每分钟最多触发次数（1–60）", g.rpm);
             rpm.type = "number";
             rpm.min = 1;
@@ -1149,6 +1225,7 @@
                       auto: auto.checked,
                       persona: desc.value,
                       rpm: +rpm.value,
+                      features: featureValues(),
                     },
                   });
                   close();
@@ -1244,6 +1321,33 @@
           el(d, "strong", rec.n);
           if (rec.failed) small(d, rec.failed + " 次异常", "red");
         }
+        const stepNames = {
+          ...tools,
+          plan: "意图分析",
+          backup: "备用搜索",
+          judge: "智能判断",
+          memory: "摘要生成",
+        };
+        if (pack.usage?.length) {
+          const block = el(view, "article", "", "stack");
+          el(block, "h2", "接口调用 · 近 7 天");
+          const max = Math.max(...pack.usage.map((d) => d.n));
+          for (const d of pack.usage.sort((a, b) => b.n - a.n)) {
+            const z = div(block),
+              line = row(z);
+            div(line, stepNames[d.name] || d.name, "grow");
+            small(
+              line,
+              d.n +
+                " 次 · 平均 " +
+                (d.ms / 1000 / d.n).toFixed(1) +
+                " 秒 · 异常 " +
+                d.failed,
+            );
+            div(div(z, "", "meter")).style.width = (d.n / max) * 100 + "%";
+          }
+          small(block, "按执行步骤计数，重试和备用服务分别统计。");
+        }
         const top = row(view);
         el(top, "h2", "回复日志", "grow");
         small(top, "近 7 天 · 最近 100 条");
@@ -1279,6 +1383,18 @@
               (td) => {
                 if (x.reason) div(td, x.reason, "red");
                 div(td, x.answer || "—", "text");
+                if (x.calls?.length)
+                  btn(td, "执行详情 · " + x.calls.length, () => {
+                    const p = pop("执行详情 · " + title(x.room));
+                    small(p, time(x.sent) + " · 消息 #" + x.pid);
+                    for (const a of x.calls) {
+                      const z = row(p);
+                      div(z, stepNames[a.name] || a.name, "grow");
+                      small(z, (a.ms / 1000).toFixed(2) + " 秒");
+                      if (a.error) small(z, a.error, "red");
+                    }
+                    el(p, "p", x.answer || x.reason || "未回复");
+                  });
               },
               x.started && x.finished
                 ? (
@@ -1656,7 +1772,7 @@
         note(
           privatePair
             ? "双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。"
-            : "触发后，消息及设定范围内的近期对话会交给 MemOS 处理。开启工具后，搜索词和图片会发给对应服务。",
+            : "触发后，消息及设定范围内的近期对话会交给 MemOS，启用记忆后会生成摘要。开启工具后，搜索词、附件和译文请求会交给对应服务。",
         );
         if (!cfg.editable) {
           note(
@@ -1714,7 +1830,7 @@
           add("history", "上下文消息数 · 0 至 20", "number", 20);
         }
         add("cooldown", "每人回复间隔 · 2 至 600 秒", "number", 600);
-        add("tools", "联网搜索、识图与绘图", "checkbox");
+        add("tools", "工具权限 · 天气、搜索、文件、图片、翻译", "checkbox");
         if (!privatePair) {
           const prompt = add("prompt", "角色与回复风格", "area", 800);
           prompt.placeholder = "例如，回答简短，给出具体步骤";

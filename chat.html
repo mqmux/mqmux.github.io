@@ -1340,7 +1340,7 @@
         </header>
         <div id="notice" hidden></div>
         <div id="stream" class="grow scroll"></div>
-        <div id="typing" class="stamp" style="margin: 0 0 4px"></div>
+        <div id="aiProgress" class="stamp" hidden style="margin:3px;color:#809bfc"></div><div id="typing" class="stamp" style="margin: 0 0 4px"></div>
         <footer>
           <button id="newer" hidden>↓ 回到最新</button>
           <div id="extra"></div>
@@ -1834,7 +1834,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           );
         },
       );
-    live.subscribe((s) => {
+    live.on("postgres_changes",{event:"*",schema:"public",table:"ch_ai_status"},e=>{if(e.new?.room===room)showProgress(e.new)});
+ live.subscribe((s) => {
       ready = s === "SUBSCRIBED";
       header();
       if (ready) refresh(true);
@@ -2048,7 +2049,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $("notice").hidden = !r.announcement;
     $("notice").textContent = "群公告　" + r.announcement;
   }
-  let aiState=null;
+  let aiState=null,progressTimer;
+ function showProgress(v){
+ const node=$("aiProgress");clearTimeout(progressTimer);node.textContent=v?.label||"";
+ node.hidden=!v?.label||Date.now()-Date.parse(v.updated)>120000;
+ if(!node.hidden) progressTimer=setTimeout(()=>node.hidden=true,120000)
+ }
  async function botState(id){
  const res=await api.rpc("ch_ai_config",{r:id});
  if(room!==id||res.error)return;
@@ -2071,7 +2077,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }
     if (channel) api.removeChannel(channel);
     room = id;
-    aiState=null;botState(id).catch(()=>{});
+    showProgress(null);table("ai_status").select().eq("room",id).maybeSingle().then(({data})=>{if(room===id&&data)showProgress(data)});
+ aiState=null;botState(id).catch(()=>{});
     localStorage[store("room")] = id;
     posts = [];
     reacts = [];
@@ -3434,10 +3441,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         "danger",
       );
   }
-  async function due(r) {
+  async function myAlarms(r,cancel_id=null){
+ const rows=await get(api.rpc("ch_my_alarms",{r:r.id,cancel_id}));
+ const p=pop("我的提醒");div(p,"hint","仅显示你在本会话创建的提醒 · 到时小沐会在这里公开提醒。暂停时延后投递。");
+ if(!rows.length)div(p,"hint","暂无提醒。试试发给小沐：明天上午九点提醒我开会。");
+ for(const a of rows){div(p,"hint",new Date(a.due).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" 北京时间");div(p,"",a.body);btn(p,"取消提醒",()=>ask("取消这条提醒？",a.body,()=>myAlarms(r,a.id),"确认取消",true),"danger")}
+ }
+ async function due(r) {
     const p = pop("定时发送"),
       rows = await get(table("due").select().eq("room", r.id).order("due"));
-    if (!rows.length) div(p, "hint", "没有等待发送的消息");
+    btn(p,"小沐 · 我的提醒",()=>myAlarms(r),"sub");if (!rows.length) div(p, "hint", "没有等待发送的消息");
     for (const x of rows) {
       div(p, "hint", date(x.due));
       div(p, "cut", x.body);
@@ -3463,12 +3476,12 @@ async function botPanel(r){
  note((cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
  if(!cfg.running)note('小沐已由后台全局暂停。');if(!admin&&cfg.enabled){
  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
- for(const t of ['@小沐',...(cfg.tools?['/搜索','/画图','/识图']:[]),'/帮助']){
+ for(const t of ['@小沐',...(cfg.tools?['/天气','/搜索','/翻译','/读文件','/画图','/识图']:[]),'/帮助']){
  btn(bar,t,()=>{if(room!==r.id)return;close();draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
- if(cfg.tools&&cfg.auto)note("可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。");if(cfg.tools)note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。")
+ if(cfg.tools&&cfg.auto)note("可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。");if(cfg.tools)note("图片和文件可随消息发送或引用，最大 8 MB。提醒会在当前会话公开发送。")
  }
- if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
- note(privatePair?'双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。':'触发后，消息及设定范围内的近期对话会交给 MemOS 处理。开启工具后，搜索词和图片会发给对应服务。');
+ btn(p,"我的提醒",()=>myAlarms(r),"sub");if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
+ note(privatePair?'双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。':'触发后，消息及设定范围内的近期对话会交给 MemOS，启用记忆后会生成摘要。开启工具后，搜索词、附件和译文请求会交给对应服务。');
  if(!cfg.editable){note(r.kind==='hall'?'公共大厅由后台管理员配置。':'请联系群主调整机器人设置。');return}
  const controls={};
  function add(k,label,type='text',max=0){
@@ -3489,7 +3502,7 @@ async function botPanel(r){
  add('history','上下文消息数 · 0 至 20','number',20)
  }
  add('cooldown','每人回复间隔 · 2 至 600 秒','number',600);
- add('tools','联网搜索、识图与绘图','checkbox');
+ add('tools','工具权限 · 天气、搜索、文件、图片、翻译','checkbox');
  if(!privatePair){const prompt=add('prompt','角色与回复风格','area',800);prompt.placeholder='例如，回答简短，给出具体步骤';add('reset','从现在起重新记忆','checkbox')}
  note('保存将取消此会话中尚未完成的 AI 回复。重置记忆不会删除聊天记录。');
  const saveBot=btn(p,'保存设置',async()=>{
