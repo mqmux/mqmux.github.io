@@ -80,7 +80,7 @@ Light.ask=ctx=>{
  function card(p,x,detail=false,parent){
   const box=div(p,"qCard"),h=div(box,"qHead"),id=x.id,mine=x.author&&x.author===user()?.id;
   const by=x.ai?"✦ 小沐 · AI":x.nick||"已注销用户";
-  const avatar=div(h,"qAva",by[0]);if(!x.ai&&/^data:image\/(webp|png|jpeg);base64,/i.test(x.avatar)){avatar.replaceChildren();el(avatar,"img").src=x.avatar}if(x.author&&!x.ai)nav(h,by,"user/"+x.author,"qAuthor");else div(h,"",by);
+  const avatar=div(h,"qAva",by[0]);if(!x.ai&&/^data:image\/(webp|png|jpeg);base64,/i.test(x.avatar)){avatar.replaceChildren();ctx.renderPortrait(avatar,x.avatar,"qPortrait",by[0])}if(x.author&&!x.ai)nav(h,by,"user/"+x.author,"qAuthor");else div(h,"",by);
   div(h,"grow",types[x.kind]+(x.featured?" · 精选":"")+(parent?.accepted===id?" · ✓ 已采纳":"")+(x.locked?" · 已关闭":""));
   div(h,"", (Date.parse(x.born)>Date.now()?"待发布 ":"")+dt(x.born)+(x.edited?" 已编辑":""));
   if(x.title)nav(box,x.title,"post/"+id,"qTitle");

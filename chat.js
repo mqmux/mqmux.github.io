@@ -1681,7 +1681,7 @@ let typingAt = 0;
     a.querySelector(".portrait")?.remove();
     if (src) renderPortrait(a, src, "portrait");
   }
-  function renderPortrait(parent, src, cls) {
+  function renderPortrait(parent, src, cls, fallback = "") {
     const img = el(parent, "img", cls);
     img.alt = "";
     img.onerror = async () => {
@@ -1699,7 +1699,7 @@ let typingAt = 0;
         canvas.getContext("2d").drawImage(bitmap, 0, 0);
         img.replaceWith(canvas);
       } catch {
-        img.remove();
+        img.replaceWith(fallback);
       } finally {
         bitmap?.close();
       }
@@ -2540,7 +2540,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   $("query").addEventListener("keydown",e=>{
     if(e.key==="Enter"&&!e.isComposing&&e.target.value.trim())location.hash="search/"+encodeURIComponent(e.target.value.trim())
   });
-  Light.ask({$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
+  Light.ask({renderPortrait,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
   setInterval(()=>{if(!document.hidden&&current()?.expires&&room)header()},60000);
   api.auth.onAuthStateChange((event, s) => {
     if (me && (event === "SIGNED_OUT" || (s && s.user.id !== me.id)))

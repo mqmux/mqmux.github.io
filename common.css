@@ -1419,7 +1419,7 @@
 .qHead{font-size:13px;color:var(--muted)}
 #forum .qAuthor{color:var(--text);padding:0;font-size:13px;font-weight:600}
 .qAva{display:inline-grid;place-items:center;background:var(--sel);border-radius:50%;width:28px;height:28px;color:var(--blue);overflow:hidden}
-.qAva img{height:100%;width:100%;object-fit:cover}
+.qAva :is(img,canvas){height:100%;width:100%;object-fit:cover}
 #forum .qTitle{white-space:normal;display:block;text-align:left;padding:0;line-height:1.5;font-size:19px;font-weight:650;margin:13px 0 8px;overflow-wrap:anywhere}
 .qSnippet{line-height:1.85;font-size:15px;white-space:pre-line;cursor:pointer;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .qCard .md{font-size:16px;line-height:1.9;margin:15px 0;white-space:normal;max-width:100%}
