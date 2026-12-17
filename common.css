@@ -1406,7 +1406,13 @@
 #forum .qNav button{justify-content:flex-start;gap:14px;padding:11px 16px}
 .qOver{color:var(--muted);font-size:12px;letter-spacing:.08em;margin:17px 10px 5px}
 .qCard{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:21px 24px;margin-bottom:14px;min-width:0;overflow-wrap:anywhere}
-.qExtra .qCard{padding:16px;margin-bottom:10px}
+.qCreate{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#forum .qCreate button{padding:8px 0;min-height:38px}
+#forum .qResults{display:flex;flex-wrap:wrap;gap:8px}
+#forum .qResults h3{width:100%;margin:0}
+#forum .qResults button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#forum .qCard h3 + button,#forum .qCard .qInfo + button{margin-top:10px}
+#forum .qExtra .qCard{padding:16px;margin-bottom:10px}
 .qExtra .qCard h3{font-size:15px;margin:0 0 12px}
 .qHead,.qTools,.qTabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .qTabs{margin-bottom:14px;flex-wrap:nowrap;overflow-x:auto}
@@ -1418,7 +1424,7 @@
 .qSnippet{line-height:1.85;font-size:15px;white-space:pre-line;cursor:pointer;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .qCard .md{font-size:16px;line-height:1.9;margin:15px 0;white-space:normal;max-width:100%}
 .qCard .md pre{overflow:auto;white-space:pre}
-.qTools{gap:3px;margin-top:14px;color:var(--muted)}
+.qTools{gap:8px;margin-top:14px;color:var(--muted)}
 #forum .qTools button,.qTools button{font-size:13px;padding:6px 9px}
 .qInfo{font-size:13px;line-height:1.7;color:var(--muted);white-space:pre-wrap}
 .qTags{display:flex;gap:5px;flex-wrap:wrap;margin-top:12px}
@@ -1441,7 +1447,7 @@
 @media(max-width:760px){.qGrid{display:block;padding:0 10px 86px}.qBar{height:56px;gap:4px;padding:0 8px}.qNav{flex-direction:row;position:static;overflow:auto;padding:10px 0}.qNav .qOver,.qDesk{display:none!important}
 #forum .qNav button,#forum button{padding:7px 9px;font-size:13px}#forum .qBrand{font-size:17px}.qCard{padding:16px;border-radius:12px}.qCard .md{font-size:15px}#forum .qTitle{font-size:17px}.qSearch input{padding:8px}
 #forum .qMobile{display:flex;position:fixed;bottom:0;inset-inline:0;background:var(--bg);border-top:1px solid var(--line);justify-content:space-around;padding:8px 0 max(8px,env(safe-area-inset-bottom))}
-.qTabs{gap:3px}.qHead{font-size:12px}.qBar .qSearch{flex:1}}
+.qTabs{gap:6px}.qHead{font-size:12px}.qBar .qSearch{flex:1}}
 
 
 body.reading #toast{z-index:80}

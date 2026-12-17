@@ -177,7 +177,10 @@ Light.ask=ctx=>{
     if(can)nav(left,"通知中心","notifications");
     const topBox=div(side,"qCard");
     el(topBox,"h3","",can?"创作中心":"欢迎来到轻问");
-    if(can){for(const k of ["question","article","moment","poll"])btn(topBox,types[k],()=>compose(k),"qOn")}
+    if(can){
+      const actions=div(topBox,"qCreate");
+      for(const k of ["question","article","moment","poll"])btn(actions,types[k],()=>compose(k),"qOn")
+    }
     else div(topBox,"qInfo","浏览公开讨论与经验分享，登录正式账号后可以参与创作。");
     const hot=div(side,"qCard");el(hot,"h3","","热门讨论");
     call("read",{mode:"hot"}).then(r=>{
@@ -218,12 +221,13 @@ Light.ask=ctx=>{
         const x=rows[0],p=div(main,"qCard");
         el(p,"h2","",x.nick||"已注销用户");div(p,"qInfo","#"+x.handle+" · "+(x.bio||"暂无简介"));
         if(can&&arg!==user().id){
-          btn(p,x.following?"已关注":"＋ 关注",async()=>{await call("follow",{author:arg});route(true)},"qOn");
-          btn(p,"发消息",async()=>{const id=await rpc("dm",{target:arg});chat();await enter(id)})
+          const profileActions=div(p,"qTools");
+          btn(profileActions,x.following?"已关注":"＋ 关注",async()=>{await call("follow",{author:arg});route(true)},"qOn");
+          btn(profileActions,"发消息",async()=>{const id=await rpc("dm",{target:arg});chat();await enter(id)})
         }
       }
       if(path==="search"&&user()&&req.q){
-       const find=div(main,"qCard");el(find,"h3","","聊天与文件");
+       const find=div(main,"qCard qResults");el(find,"h3","","聊天与文件");
        for(const person of Object.values(ctx.people()).filter(y=>y.id!==user().id&&[y.nick,y.handle].some(v=>v?.includes(req.q))).slice(0,5))
          btn(find,"私聊 · "+person.nick,async()=>{const rid=await rpc("dm",{target:person.id});chat();await enter(rid)},"qRank");
        const hits=await get(api.from("ch_posts").select("id,room,body,filename").eq("recalled",false).or("body.ilike."+JSON.stringify("*"+req.q+"*")+",filename.ilike."+JSON.stringify("*"+req.q+"*")).order("id",{ascending:false}).limit(8)).catch(()=>[]);
