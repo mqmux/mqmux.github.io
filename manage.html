@@ -475,6 +475,11 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       .monitor h2 {flex-basis:100%}
       .monitor button {padding:7px}
     }
+    .resourceTabs{display:flex;gap:6px;overflow:auto;padding:12px 0}
+    .resourceTabs button{white-space:nowrap;border-radius:20px;font-size:14px}
+    .resourceTabs .picked{background:#a8e6cc;color:#10241e}
+    .row .grow{overflow-wrap:anywhere}
+    .row progress{max-width:45%}
   </style>
   <aside>
     <a href="/">←　Note</a>
@@ -702,7 +707,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       trash: ["回收站", "M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4 0v-7"],
       settings: ["设置", "M3 7h6m4 0h8M3 17h11m4 0h3M9 5h4v4H9zM14 15h4v4h-4z"],
     };
-    let key = sessionStorage.look_admin_key || "",
+    let key = localStorage.look_admin_key || sessionStorage.look_admin_key || "",
       tab,
       stats,
       files = [],
@@ -882,6 +887,9 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         cache: "no-store",
       });
       const raw = await r.text();
+      if(admin && [401,403].includes(r.status) && /invalid admin key/i.test(raw)){
+        forgetKey();throw Error("口令已失效，请在设置中重新输入");
+      }
       if (!r.ok) throw Error("请求失败 " + r.status + " " + raw.slice(0, 140));
       return raw ? JSON.parse(raw) : null;
     }
@@ -1140,7 +1148,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         "数据库记录数，含旧快照",
       );
       el(p, "h2", "最近上传");
-      for (const f of files.filter((f) => !meta[f.name]?.trashed).slice(0, 4))
+      for (const f of active().slice(0, 4))
         btn(
           row(p, title(f), fmtSize(size(f)) + " · " + fmtTime(f.created_at)),
           "预览",
@@ -1198,7 +1206,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       for (const n of [7, 30]) btn(tools, n + " 天", () => show(n));
       await show(7);
     }
-    const active = () => files.filter((f) => !meta[f.name]?.trashed);
+    const active = () => files.filter((f) => !historyFile(f) && !meta[f.name]?.trashed);
     async function blob(f) {
       const r = await fetch(url(f));
       if (!r.ok) throw Error("读取失败 " + r.status);
@@ -1265,19 +1273,20 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       a.textContent = name;
       for (const [t, s] of Object.entries({
         复制直链: u,
+        ...(isPic(f)?{"图标代码":'<link rel="icon" href="'+u+'">'}:{}),
         Markdown: (isPic(f) ? "!" : "") + md,
         HTML: isPic(f) ? '<img src="' + u + '">' : a.outerHTML,
         音乐链接: md + "{audio}",
       }))
         btn(p, t, () => copy(s));
     }
-    const isPic = (f) => /\.(png|webp|jpe?g|gif|avif|svg)$/i.test(f.name);
+    const isPic = (f) => /\.(ico|png|webp|jpe?g|gif|avif|svg)$/i.test(f.name);
     async function preview(f) {
       modal(title(f));
       const a = box(B);
       copies(a, f);
       btn(a, "下载", async () => save(title(f), await blob(f)));
-      const u = url(f),
+      const u = url(f)+"?v="+encodeURIComponent(f.updated_at||""),
         ext = f.name.split(".").pop().toLowerCase();
       if (isPic(f)) el(B, "img").src = u;
       else if (/^(mp4|webm|mov|m4v|mp3|ogg|flac|wav|m4a)$/.test(ext)) {
@@ -1295,7 +1304,188 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         pre.textContent = await (await blob(f)).text();
       } else el(B, "p", "此文件请下载后查看。");
     }
+    let category="全部";
+    const historyFile=f=>f.name.startsWith("note-history/");
+    const pinned=f=>meta[f.name]?.pinned ?? f.name.startsWith("fixed/");
+    const extName=n=>n.split(".").pop().toLowerCase();
+    function group(f){
+      const e=extName(f.name);
+      if(e==="ico"||/^(fixed\/)?icons\//i.test(f.name))return "图标";
+      if(isPic(f))return "图片";
+      if(/^(mp3|wav|m4a|ogg|flac|aac)$/.test(e))return "音频";
+      if(/^(mp4|webm|mov|m4v|avi)$/.test(e))return "视频";
+      return /^(pdf|docx?|xlsx?|pptx?|txt|md|csv|json|css|js|html)$/.test(e)?"文档":"其他";
+    }
+    async function verifyAdmin(value=key){
+      if(!value)throw Error("请先在设置中保存管理口令");
+      const r=await fetch(SUPABASE_URL+rest+"rpc/note_limits",{method:"POST",headers:apiHeaders({"Content-Type":"application/json","x-admin-key":value}),body:"{}"});
+      if(!r.ok){
+        if([401,403].includes(r.status)&&value===key)forgetKey();
+        throw Error([401,403].includes(r.status)?"口令无效，请在设置中重新输入":"验证失败 "+r.status);
+      }
+    }
+    function forgetKey(){
+      localStorage.removeItem("look_admin_key");
+      sessionStorage.removeItem("look_admin_key");
+      key="";
+    }
+    async function pin(f,enabled){
+      await api(rest+"rpc/note_pin",{p:f.name,enabled},"POST",true);
+    }
+    async function putResource(name,b,replace=false){
+      if(!b.size||b.size>MAX_BYTES)throw Error("请选择 0 至 50 MB 之间的非空文件");
+      const r=await fetch(SUPABASE_URL+storage+"files/"+path(name),{
+        method:replace?"PUT":"POST",body:b,headers:apiHeaders({"x-admin-key":key,
+        "Content-Type":name.toLowerCase().endsWith(".ico")?"image/x-icon":b.type||"application/octet-stream",
+        "cache-control":"max-age=60"})});
+      if(!r.ok)throw Error(/duplicate|exists/i.test(await r.text())?"路径已经存在，请在原资源上点替换":"写入失败 "+r.status);
+    }
+    async function fresh(f){
+      const r=await fetch(url(f)+"?v="+crypto.randomUUID(),{cache:"no-store"});
+      if(!r.ok)throw Error("文件读取失败 "+r.status);
+      return r.blob();
+    }
+    const historyDir=f=>"note-history/"+f.id+"/";
+    const versions=f=>files.filter(x=>x.name.startsWith(historyDir(f))).sort((a,b)=>b.name.localeCompare(a.name));
+    async function replaceResource(f,b){
+      await verifyAdmin();
+      if(!b.size||b.size>MAX_BYTES)throw Error("文件大小不符合要求");
+      if(!await askPanel("替换固定资源",f.name+" · 直链不变。保留最近 3 份旧版，浏览器可能暂时显示缓存。",[],"确认替换"))return;
+      if(busy)return notice("请等待上传完成");
+      busy=true;
+      try{
+        const current=(await list(f.name.split("/").slice(0,-1).join("/"))).find(x=>x.name===f.name);
+        if(!current||current.id!==f.id||current.updated_at!==f.updated_at)throw Error("文件已变化，请刷新后重试");
+        if(!pinned(f))throw Error("请先固定该资源");
+        const old=await fresh(f);
+        if(await digest(b)===await digest(old))return notice("与当前版本一致");
+        await putResource(historyDir(f)+Date.now()+"-"+crypto.randomUUID()+"."+extName(f.name),old);
+        await putResource(f.name,b,true);
+        for(const x of versions(f).slice(2))await removeFile(x);
+        $("pop").close();
+        notice("替换完成，直链保持不变");
+      }finally{busy=false;await reload()}
+    }
+    async function ico(file){
+      const img=await createImageBitmap(file),parts=[];
+      try{
+        for(const n of [16,32,48,64,128,256]){
+          const c=document.createElement("canvas");c.width=c.height=n;
+          const k=n/Math.max(img.width,img.height),w=img.width*k,h=img.height*k;
+          c.getContext("2d").drawImage(img,(n-w)/2,(n-h)/2,w,h);
+          parts.push(await new Promise(ok=>c.toBlob(ok,"image/png")));
+        }
+      }finally{img.close()}
+      const head=new DataView(new ArrayBuffer(6+16*parts.length));
+      head.setUint16(2,1,true);head.setUint16(4,parts.length,true);
+      let offset=head.byteLength;
+      parts.forEach((b,i)=>{
+        const j=6+i*16,n=[16,32,48,64,128,0][i];
+        head.setUint8(j,n);head.setUint8(j+1,n);head.setUint16(j+4,1,true);
+        head.setUint16(j+6,32,true);head.setUint32(j+8,b.size,true);head.setUint32(j+12,offset,true);offset+=b.size;
+      });
+      return new File([head,...parts],file.name.replace(/\.png$/i,".ico"),{type:"image/x-icon"});
+    }
+    function chooseResource(f,convert=false){
+      const input=document.createElement("input");input.type="file";
+      if(convert)input.accept=".png";
+      input.onchange=()=>run(async()=>{
+        let file=input.files[0];if(!file)return;
+        await verifyAdmin();
+        if(convert || (f&&extName(f.name)==="ico"&&extName(file.name)==="png")) file=await ico(file);
+        if(f){
+          if(extName(f.name)!==extName(file.name))throw Error("请选择相同扩展名的文件");
+          return replaceResource(f,file);
+        }
+        const answer=await askPanel("上传固定资源","直链以 fixed/ 开头，路径可包含英文、数字、短横线、下划线及分级目录。",[
+          ["资源路径",(extName(file.name)==="ico"?"icons/":"")+file.name.replace(/[^a-z0-9_.-]/gi,"-"),"name"]],"上传");
+        if(!answer)return;
+        const name=answer[0].trim();
+        if(!/^(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*\.[a-z0-9]+$/i.test(name)||name.length>200||extName(name)!==extName(file.name))throw Error("路径不合法或扩展名不匹配");
+        const target={name:"fixed/"+name};
+        if(files.some(f=>f.name===target.name))throw Error("路径已占用，请检查文件列表或回收站");
+        await putResource(target.name,file);
+        category="固定资源";folder="";
+        try{await pin(target,true);if(meta[target.name])await asset(target,name,"")}finally{await reload()}
+        modal("固定资源已上传");el(B,"p",target.name);copies(box(B),target);
+      });
+      input.click();
+    }
+    function resourceMenu(f){
+      modal(title(f));el(B,"p",f.name);
+      const a=box(B);
+      btn(a,"复制直链",()=>copy(url(f)));
+      btn(a,"检测直链",async()=>{
+        const r=await fetch(url(f)+"?check="+Date.now(),{method:"HEAD",cache:"no-store"});
+        el(B,"p",(r.ok?"可访问 · ":"请求失败 · ")+r.status);
+      });
+      if(isPic(f)){
+        btn(a,"复制图标代码",()=>copy('<link rel="icon" href="'+url(f)+'">'));
+        if(extName(f.name)==="png")btn(a,"下载 ICO",async()=>{const b=await ico(new File([await fresh(f)],title(f)));save(b.name,b)});
+        const line=box(B);
+        for(const n of [16,32,48,64,128]){
+          const cell=box(line,"");const img=el(cell,"img");img.src=url(f)+"?v="+encodeURIComponent(f.updated_at);
+          img.style.cssText="width:"+n+"px;height:"+n+"px;object-fit:contain;background:repeating-conic-gradient(#888 0 25%,#aaa 0 50%) 0/12px 12px";
+          el(cell,"div",n+" px");
+        }
+      }
+      btn(a,pinned(f)?"取消固定":"设为固定资源",async()=>{
+        if(!await askPanel(pinned(f)?"取消固定":"设为固定资源",pinned(f)?"取消后可批量清理，历史随文件永久删除。":"保留原直链并启用替换及批量保护。",[],"确认"))return;
+        await pin(f,!pinned(f));$("pop").close();await reload();
+      });
+      if(pinned(f))btn(a,"替换文件",()=>chooseResource(f));
+      el(B,"h3","历史版本 · "+versions(f).length);
+      for(const v of versions(f)){
+        const r=row(B,fmtTime(v.created_at),fmtSize(size(v)));
+        btn(r,"下载",async()=>save(title(f),await fresh(v)));
+        if(pinned(f))btn(r,"恢复",async()=>replaceResource(f,await fresh(v)));
+        btn(r,"删除",async()=>{if(await askDecision("永久删除这个历史版本？")){await removeFile(v);await reload();resourceMenu(f)}},"danger");
+      }
+    }
+
     function fileView(p) {
+      const groups=["全部","固定资源","图标","图片","音频","视频","文档","其他"];
+      const matches=(f,g)=>g==="全部"||(g==="固定资源"?pinned(f):group(f)===g);
+      const actions=box(p);
+      btn(actions,"＋ 固定资源",()=>chooseResource(null),"primary");
+      btn(actions,"PNG 转 ICO 并上传",()=>chooseResource(null,true));
+      btn(actions,"空间分布",()=>{
+        modal("空间分布");
+        for(const g of [...groups.slice(2),"历史版本","回收站"]){
+          const xs=g==="历史版本"?files.filter(historyFile):g==="回收站"?files.filter(f=>meta[f.name]?.trashed):active().filter(f=>group(f)===g);
+          const total=xs.reduce((v,f)=>v+size(f),0);
+          const line=row(B,g,xs.length+" 个 · "+fmtSize(total));
+          const bar=el(line,"progress");bar.max=files.reduce((v,f)=>v+size(f),0)||1;bar.value=total;
+        }
+      });
+      btn(actions,"检查重复",async()=>{
+        const bySize=new Map(), hashes=new Map();
+        for(const f of active()){
+          if(!bySize.has(size(f)))bySize.set(size(f),[]);
+          bySize.get(size(f)).push(f);
+        }
+        const candidates=[...bySize.values()].filter(x=>x.length>1).flat();
+        if(!candidates.length)return notice("未发现重复文件");
+        if(!await askPanel("检查重复","需要读取 "+candidates.length+" 个同大小文件，约 "+fmtSize(candidates.reduce((v,f)=>v+size(f),0))+"，不会自动删除。",[],"开始"))return;
+        for(const f of candidates){
+          const h=await digest(await fresh(f));
+          if(!hashes.has(h))hashes.set(h,[]);
+          hashes.get(h).push(f);
+        }
+        modal("重复文件");
+        const sets=[...hashes.values()].filter(x=>x.length>1);
+        if(!sets.length)el(B,"p","未发现重复文件");
+        for(const xs of sets){el(B,"h3",fmtSize(size(xs[0]))+" × "+xs.length);for(const x of xs)row(B,title(x),x.name)}
+      });
+      const tabsRow=box(p,"resourceTabs");
+      for(const g of groups){
+        const button=btn(tabsRow,g+" "+active().filter(f=>matches(f,g)).length,()=>{
+          category=g;
+          for(const b of tabsRow.children)b.classList.toggle("picked",b===button);
+          draw();
+        });
+        button.classList.toggle("picked",category===g);
+      }
       const drop = el(
         p,
         "label",
@@ -1332,13 +1522,14 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         render();
       });
       const chosen = () => [...selected];
+      btn(a,"导出清单",()=>save("resources.json",JSON.stringify((selected.size?chosen():filtered()).map(f=>({name:title(f),path:f.name,url:url(f),folder:meta[f.name]?.folder||"",fixed:pinned(f),bytes:size(f)})),null,2),"application/json"));
       btn(a, "全选 / 清空", () => {
         const boxes = body.querySelectorAll("input[type=checkbox]");
         const yes = selected.size !== boxes.length;
         for (const cb of boxes) if (cb.checked !== yes) cb.click();
       });
       btn(a, "批量下载", async () => {
-        for (const f of chosen()) save(title(f), await blob(f));
+        for (const f of chosen()) save(title(f), await fresh(f));
       });
       btn(a, "检查引用", () => references(selected.size ? chosen() : active()));
       if (extended)
@@ -1353,13 +1544,15 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       btn(
         a,
         extended ? "移入回收站" : "永久删除",
-        () => archive(chosen()),
+        () => {
+          const ordinary=chosen().filter(f=>!pinned(f));
+          if(!ordinary.length)return notice("请勾选普通文件，固定资源受保护");
+          return archive(ordinary);
+        },
         "danger",
       );
-      function draw() {
-        selected.clear();
-        body.replaceChildren();
-        let rows = active().filter(
+      function filtered(){
+        return active().filter(f=>matches(f,category)).filter(
           (f) =>
             (!folder || meta[f.name]?.folder === folder) &&
             [title(f), f.name, f.metadata?.mimetype]
@@ -1367,6 +1560,11 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
               .toLowerCase()
               .includes(s.value.toLowerCase()),
         );
+      }
+      function draw() {
+        selected.clear();
+        body.replaceChildren();
+        let rows=filtered();
         if (sort.selectedIndex === 1) rows.sort((a, b) => size(b) - size(a));
         if (sort.selectedIndex === 2)
           rows.sort((a, b) => title(a).localeCompare(title(b)));
@@ -1375,7 +1573,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
           const r = row(
             body,
             title(f),
-            [meta[f.name]?.folder, fmtSize(size(f)), fmtTime(f.created_at)]
+            [pinned(f)?"◆ 固定 · "+f.name:"",meta[f.name]?.folder, fmtSize(size(f)), fmtTime(f.updated_at||f.created_at)]
               .filter(Boolean)
               .join(" · "),
           );
@@ -1387,12 +1585,14 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
           if (grid && isPic(f)) {
             let img = el(r, "img", "", "thumb");
             img.loading = "lazy";
-            img.src = url(f);
+            img.src = url(f)+"?v="+encodeURIComponent(f.updated_at||"");
             img.onclick = () => run(() => preview(f));
             r.prepend(img);
           }
           btn(r, "预览", () => preview(f));
           btn(r, "复制", () => copy(url(f)));
+          if(pinned(f))check.title="固定资源不会被批量删除";
+          if(extended)btn(r,pinned(f)?"替换 / 历史":"资源管理",()=>resourceMenu(f));
           if (extended)
             btn(r, "改名", async () => {
               const n = await askValue("显示名称（直链不变）", title(f));
@@ -1487,10 +1687,10 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
           try {
             const { blob: b, ext } = await prepareBlob(file),
               hash = await digest(b);
-            let f = files.find((f) => f.name.includes(hash));
+            let f = files.find((f) => !meta[f.name]?.modified && !historyFile(f) && f.name.startsWith(hash+"-"));
             if (!f) {
               const storageKey = "upload-" + hash;
-              const name =
+              let name =
                 localStorage.getItem(storageKey) ||
                 hash +
                   "-" +
@@ -1504,6 +1704,8 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
                     .replace(/[^a-z0-9_.-]/gi, "-") +
                   "." +
                   ext;
+              if(meta[name]?.modified||meta[name]?.trashed||files.some(f=>f.name===name))
+                name=hash+"-"+crypto.randomUUID()+"-"+name.slice(hash.length+1);
               localStorage.setItem(storageKey, name);
               const progress = (n) => {
                 bar.value = n / (b.size || 1);
@@ -2086,7 +2288,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
         const fs=list.filter(x=>x.f), rows=list.filter(x=>!x.f);
         const op=restore?"恢复":empty?"清空回收站":"永久删除";
         const detail=list.length+" 项（文件 "+fs.length+"，记录 "+rows.length+"），约 "+fmtSize(bytes(list))+"。";
-        const answer=await askPanel(op,detail+(restore?"记录将按原顺序恢复。":"删除后无法恢复。"+(fs.length?"文件直链将失效。":"")),
+        const answer=await askPanel(op,detail+(restore?"记录将按原顺序恢复。":"删除后无法恢复。"+(fs.length?"文件及其历史版本将永久删除，直链失效。":"")),
           empty?[["请输入「清空」确认","","name"]]:[],op,!restore);
         if(!answer||binBusy) return;
         if(empty&&answer[0].trim()!=="清空") return notice("确认文字不匹配，未执行清空");
@@ -2107,7 +2309,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
           for(const x of fs){
             status.textContent=op+"中 "+done+" / "+list.length;
             if(restore) await asset(x.f,x.name,meta[x.f.name].folder||"");
-            else await removeFile(x.f);
+            else {for(const v of versions(x.f))await removeFile(v);await removeFile(x.f)}
             done++;
           }
           notice(op+"完成 · "+done+" 项");
@@ -2120,20 +2322,24 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
     }
     function settings(p) {
       el(p, "h2", "管理口令");
-      el(p, "p", "仅保存在当前标签页，关闭后清除。");
+      el(p, "p", "验证后保存在本浏览器，关闭后仍有效。仅在自己的设备上使用。");
       const a = box(p),
         k = el(a, "input");
       k.type = "password";
       k.placeholder = key ? "已保存 · 可重新输入" : "输入口令";
-      btn(a, "保存", () => {
-        if (k.value) {
-          sessionStorage.look_admin_key = key = k.value;
+      btn(a, "验证并保存", async () => {
+        const value=k.value.trim();
+        if (value) {
+          await verifyAdmin(value);
+          localStorage.look_admin_key = key = value;
+          sessionStorage.removeItem("look_admin_key");
+          k.placeholder="已保存 · 可重新输入";
           k.value = "";
           notice("已保存");
         }
       });
-      btn(a, "清除", () => {
-        sessionStorage.removeItem("look_admin_key");
+      btn(a, "忘记本机口令", () => {
+        forgetKey();k.placeholder="输入口令";
         key = k.value = "";
         notice("已清除");
       });
