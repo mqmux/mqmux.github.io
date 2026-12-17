@@ -104,7 +104,7 @@ Light.ask=ctx=>{
     if(parent?.author===user()?.id&&x.kind==="answer")btn(bar,"采纳",async()=>{await call("accept",{id:parent.id,answer:id});route(true)});
     btn(bar,"✦ 小沐",()=>{
       const p=pop("小沐 · 阅读助手");
-      for(const k of ["总结","追问","翻译",...(x.kind==="question"?["回答","综合回答"]:[])])btn(p,k,()=>assistant(x,k),"sub")
+      for(const k of ["总结","追问","翻译","联网查证",...(x.kind==="question"?["回答","综合回答"]:[])])btn(p,k,()=>assistant(x,k),"sub")
     })
   }
   btn(bar,"···",()=>{
@@ -181,7 +181,7 @@ Light.ask=ctx=>{
     else div(topBox,"qInfo","浏览公开讨论与经验分享，登录正式账号后可以参与创作。");
     const hot=div(side,"qCard");el(hot,"h3","","热门讨论");
     call("read",{mode:"hot"}).then(r=>{
-      if(!r.rows.length)div(hot,"qInfo","还没有讨论");
+      if(!r.rows.length)div(hot,"qInfo","有新内容后，热门问题和话题会显示在这里。");
       r.rows.slice(0,6).forEach((x,i)=>{const b=nav(hot,heading(x),"post/"+x.id,"qRank");b.prepend(Object.assign(document.createElement("b"),{textContent:i+1}))});
       const tags=new Set(r.rows.flatMap(x=>x.tags.split(/[\s,#，]+/)).filter(Boolean));if(tags.size){const d=div(hot,"qTags");for(const t of [...tags].slice(0,10))nav(d,"# "+t,"search/"+encodeURIComponent(t))}
     }).catch(()=>{});
@@ -238,7 +238,10 @@ Light.ask=ctx=>{
       const strip=div(main,"qTabs");el(strip,"h2","grow",path==="search"?"搜索结果":modes[mode]||"公开内容");btn(strip,"刷新",()=>route());
       if(!rows.length){
         const empty=div(main,"qCard");el(empty,"h3","",path==="search"?"没有找到相关内容":"这里还没有内容");
-        if(can)btn(empty,"发起一个问题",()=>compose("question"),"qPrimary");else div(empty,"qInfo","使用正式账号登录后可参与讨论。")
+        if(can)btn(empty,"发起一个问题",()=>compose("question"),"qPrimary");else {
+          div(empty,"qInfo","使用正式账号登录后，可以发起提问、写文章、分享动态或创建投票。");
+          if(!user())btn(empty,"注册并参与",()=>{chat();login("注册")},"qOn")
+        }
       }
       const list=div(main,"");for(const x of rows)card(list,x);
       if(rows.length===20){const more=btn(main,"加载更多",async()=>{more.disabled=true;try{const batch=(await call("read",{...req,offset:rows.length})).rows;for(const x of batch)card(list,x);rows.push(...batch);if(batch.length<20)more.remove()}finally{more.disabled=false}},"qOn")}

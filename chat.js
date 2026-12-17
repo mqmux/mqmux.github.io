@@ -1182,7 +1182,7 @@ function nav() {
       last = Date.parse(x.sent);
       if (x.recalled) {
         previous=null;
-        div(stream, "stamp", nick(x.sender) + " 的消息已撤回");
+        div(stream, "stamp", (!x.sender&&x.guest_post?"游客":nick(x.sender)) + " 的消息已撤回");
         continue;
       }
       const self = x.sender === me.id,
@@ -1190,10 +1190,10 @@ function nav() {
       line.id = "m" + x.id;
       if (follow) line.classList.add("follow");
       line.title = date(x.sent);
-      const a = av(line, x.sender);
+      const a = av(line, x.sender,!x.sender&&x.guest_post?"游客":nick(x.sender));if(x.sender){
       a.onclick = () => x.sender===botId?run(()=>botPanel(current())):person(x.sender);
       a.style.cursor = "pointer";
-      a.title = self ? "我的资料" : nick(x.sender) + " · 查看名片";
+      a.title = self ? "我的资料" : (!x.sender&&x.guest_post?"游客":nick(x.sender)) + " · 查看名片";
       a.tabIndex = follow ? -1 : 0;
       a.setAttribute("role", "button");
       a.setAttribute("aria-label", a.title);
@@ -1203,6 +1203,7 @@ function nav() {
           a.click();
         }
       };
+      }
       const c = div(line, "content");
       const author = div(c, "author cut");
       if (!self) el(author, "span", "cut", x.sender===botId?"✦ 小沐 · AI":!x.sender&&x.guest_post?"游客":nick(x.sender));
@@ -2370,7 +2371,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
             if (q.value.trim() !== v) return;
             if (!rows.length) div(results, "empty", "没有匹配的消息");
             for (const x of rows) {
-              div(results, "hint", nick(x.sender) + " · " + date(x.sent));
+              div(results, "hint", (!x.sender&&x.guest_post?"游客":nick(x.sender)) + " · " + date(x.sent));
               btn(results, x.body, () => jump(room, x.id), "full cut");
             }
           }),
@@ -2540,7 +2541,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
     if(e.key==="Enter"&&!e.isComposing&&e.target.value.trim())location.hash="search/"+encodeURIComponent(e.target.value.trim())
   });
   Light.ask({$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
-  setInterval(()=>{if(!document.hidden&&current()?.expires)header()},60000);
+  setInterval(()=>{if(!document.hidden&&current()?.expires&&room)header()},60000);
   api.auth.onAuthStateChange((event, s) => {
     if (me && (event === "SIGNED_OUT" || (s && s.user.id !== me.id)))
       location.reload();

@@ -110,13 +110,20 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
   btn(tools,"图片",()=>files.click());files.onchange=()=>upload(files.files);
   body.ondragover=e=>e.preventDefault();body.ondrop=e=>{if(e.dataTransfer.files.length){e.preventDefault();upload(e.dataTransfer.files)}};
   body.onpaste=e=>{if(e.clipboardData.files.length)upload(e.clipboardData.files)};
+  const illustrate=btn(tools,"✦ 配图",async()=>{
+    if(photos.length>=9)return toast("最多 9 张图片");
+    if(!body.value.trim())return toast("请先填写正文或画面描述");
+    illustrate.disabled=true;uploads++;tip.textContent="小沐正在生成配图…";
+    try{const path=await ai("配图",body.value);photos.push(path);paint();cache()}
+    finally{uploads--;illustrate.disabled=false;if(tip.textContent.includes("生成配图"))tip.textContent="未生成配图，可手动上传"}
+  });
   if(!reply&&!poll)btn(tools,"定时",()=>{schedule.hidden=!schedule.hidden;if(schedule.hidden)schedule.value="";cache()})
  }
- for(const [label,tgt] of [["润色",body],["整理讨论",body],["拟标题",title],["推荐话题",tags]]){
+ for(const [label,tgt] of [["润色",body],["整理讨论",body],["审核建议",body],["拟标题",title],["推荐话题",tags]]){
   if(tgt.hidden)continue;
   const b=btn(tools,"✦ "+label,async()=>{if(!body.value.trim())return;b.disabled=true;try{
     const text=await ai(label,body.value);
-    if(tgt===body){preview.replaceChildren();preview.hidden=false;rich(preview,text);btn(preview,"采用润色稿",()=>{body.value=text;cache();body.hidden=false;preview.hidden=true},"solid")}
+    if(tgt===body){preview.replaceChildren();preview.hidden=false;rich(preview,text);if(label!=="审核建议")btn(preview,"采用整理结果",()=>{body.value=text;cache();body.hidden=false;preview.hidden=true},"solid")}
     else{tgt.value=text.slice(0,150);cache()}
   }finally{b.disabled=false}})
  }
