@@ -1,0 +1,109 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>定时任务</title>
+<style>
+*{box-sizing:border-box}body{color-scheme:dark;background:#101010;color:#ededed;font:14px/1.6 system-ui;margin:auto;padding:32px 18px;max-width:840px}header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}a,small,label,p{color:#aaa}a{text-decoration:none}h1{font-size:25px;margin:20px 0}h2{font-size:17px;margin:0}button,input,textarea,select{font:inherit;color:inherit;background:#232323;border:1px solid #383838;padding:8px 12px;border-radius:10px}button{cursor:pointer}button:hover{border-color:#999}button:disabled{opacity:.5}.primary{background:#eee;color:#151515;font-weight:600}article,dialog{background:#191919;border:1px solid #303030;border-radius:18px;padding:20px;margin-bottom:12px;color:inherit;overflow-wrap:anywhere}dialog{width:min(520px,95vw);margin:auto;max-height:92dvh}dialog::backdrop{background:#000a}label{display:block;margin:12px 0 4px}input,select,textarea{width:100%;color:#eee;background:#101010}textarea{resize:vertical}footer{justify-content:flex-end;margin-top:18px}nav button{padding:5px 10px;font-size:13px}b,output{color:#92d9b2}output{display:block;margin-top:12px}section{display:grid;grid-template-columns:1fr 1fr;gap:12px}[hidden]{display:none!important}#days input{width:auto}#days label{margin-right:6px;display:inline-block}#err,#warning{color:#ffacab}pre{font:inherit;white-space:pre-wrap;max-height:7em;overflow:auto}small{font-size:13px}
+</style>
+<header><a href="./codex.html">← 返回对话</a><small>北京时间 · UTC+8</small></header>
+<header><h1>定时任务</h1><nav><button id="reload">刷新</button><button class="primary" id="add">＋ 新建任务</button></nav></header>
+<div id="warning"></div><main id="list">加载中…</main>
+<dialog id="dlg"><form id="form"><header><h2 id="title"></h2><button type="button" id="closeBtn">关闭</button></header>
+<label>任务名称<input id="name" required maxlength="80" placeholder="每日订单检查"></label>
+<label>接收会话<select required id="cid"></select></label>
+<label>发送内容<textarea required id="msg" rows="4" maxlength="50000"></textarea></label>
+<div id="files"></div><input type="file" multiple id="upload">
+<section><label>重复方式<select id="kind"><option value="day">每天</option><option value="work">周一至周五</option><option value="week">每周</option><option value="month">每月</option><option value="year">每年</option><option value="cron">自定义 Cron</option></select></label><label id="clock">时间<input id="at" type="time" value="09:00"></label></section>
+<div id="days"></div>
+<label id="dateBox">日期<input id="dateNum" type="number" min="1" max="31" value="1"></label>
+<label id="monthBox">月份<input id="monthNum" type="number" min="1" max="12" value="1"></label>
+<label id="cronBox">Cron 表达式<input id="cron" value="0 9 * * 1-5"><small>分 时 日 月 星期（0 或 7 为周日） · */30 * * * * 每半小时</small></label>
+<output id="preview"></output>
+<section><label>截止日期（可选）<input type="date" id="until"></label><label>定时总次数（可选）<input type="number" min="1" max="999999" id="cap"></label></section>
+<small>离线或会话忙时只补发一次。立即执行不计入定时次数。</small>
+<div id="err"></div><footer><button class="primary" id="save">保存任务</button></footer></form></dialog>
+<script>
+const $=id=>document.getElementById(id), fmt=n=>new Date(n*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false,dateStyle:'medium',timeStyle:'short'})
+let chats=[],editing={},files={},version=0
+const CLOUD='https://ozxwicvztlodsyddhcdz.supabase.co';
+const API=CLOUD+'/functions/v1/cx-files';
+const publicKey='sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS';
+function rpc(path,verb,b,key,signal){
+ return fetch(CLOUD+'/rest/v1/rpc/cx_bridge',{method:'POST',cache:'no-store',signal,
+ headers:{apikey:publicKey,'X-Cx-Key':key,'Content-Type':'application/json'},
+ body:JSON.stringify({path,verb,b:b||{}})});
+}
+async function api(body={},file){
+ const key=localStorage.cx_cloud_v1_key||'';const headers={'X-Cx-Key':key}
+ if(file) Object.assign(headers,{'Content-Type':file.type||'application/octet-stream','X-File-Name':encodeURIComponent(file.name),'X-Conversation-Id':$('cid').value})
+ const r=file?await fetch(API+'/attachments',{method:'POST',headers,body:file}):await rpc('/timers','POST',body,key)
+ const data=await r.json()
+ if(!r.ok)throw Error(r.status===401?'请返回对话页面连接后再试':data.message||data.error||'请求失败')
+ return data
+}
+function el(parent,tag,text,fn){
+ const n=document.createElement(tag);n.textContent=text;parent.append(n)
+ if(fn){n.type='button';n.onclick=async()=>{n.disabled=true;try{await fn()}catch(e){alert(e.message)}finally{n.disabled=false}}}
+ return n
+}
+async function load(){
+ try{
+ const d=await api();chats=d.chats;$('warning').textContent=''
+ $('list').textContent=d.tasks.length?'':'暂无定时任务，点击「新建任务」开始。'
+ for(const t of d.tasks){
+ const a=el($('list'),'article',''),h=el(a,'header','')
+ el(h,'h2',t.name);el(h,'b',t.manual?'等待执行':t.paused?'已暂停 / 已结束':t.due<=Date.now()/1000?'等待会话空闲':'下次 '+fmt(t.due))
+ el(a,'small',(chats.find(c=>c.id===t.cid)?.title||'未命名')+' · '+($('kind').querySelector('option[value="'+(['work','day','week','month','year'].includes(t.kind)?t.kind:'cron')+'"]').textContent)+' · '+t.expr)
+ el(a,'pre',t.text)
+ el(a,'p','定时已发送 '+t.runs+(t.cap?' / '+t.cap:'')+' 次'+(t.status?' · 最近'+({done:'完成',error:'失败',running:'处理中',queued:'排队中'}[t.status]||t.status)+' '+fmt(t.updated_at):'')+'  '+Object.values(JSON.parse(t.files)).join('、'))
+ const bar=el(a,'nav','')
+ function act(label,action){el(bar,'button',label,async()=>{if(action==='delete'&&!confirm('删除此任务？已发送的消息会保留。'))return
+ await api({action,id:t.id,revision:t.revision});await load()})}
+ if(t.manual)act('取消并暂停','pause');else act(t.paused?'恢复':'暂停',t.paused?'resume':'pause')
+ el(bar,'button','编辑',()=>edit(t));if(!t.manual)act('立即执行','run');act('删除','delete')
+ }
+ }catch(e){$('warning').textContent=e.message;$('list').textContent=''}
+}
+function drawFiles(){
+ $('files').replaceChildren()
+ for(const [id,name] of Object.entries(files))el($('files'),'button',name+' ×',()=>{delete files[id];drawFiles()})
+}
+$('cid').onchange=()=>{files={};drawFiles()}
+$('days').innerHTML=Array.from('一二三四五六日',(v,i)=>'<label><input type="checkbox" value="'+(i+1)+'">'+v+'</label>').join('')
+function edit(t={}){
+ if(!chats.length)throw Error('请先在对话页建立会话')
+ editing=t;$('form').reset();$('err').textContent='';$('title').textContent=t.id?'编辑任务':'新建任务'
+ $('cid').replaceChildren(...chats.map(c=>new Option(c.title,c.id)))
+ if(t.cid)$('cid').value=t.cid
+ $('name').value=t.name||'';$('msg').value=t.text||'';files=JSON.parse(t.files||'{}');drawFiles()
+ $('kind').value=t.kind||'day';$('cap').value=t.cap||''
+ if(t.until_at)$('until').value=new Date((t.until_at+28800)*1000).toISOString().slice(0,10)
+ $('cron').value=t.expr||'0 9 * * 1-5'
+ const [m,h,d,M,w]=$('cron').value.split(/\s+/)
+ if(t.kind!=='cron'){
+ $('at').value=h.padStart(2,'0')+':'+m.padStart(2,'0')
+ $('dateNum').value=Number(d)||1;$('monthNum').value=Number(M)||1
+ }
+ document.querySelectorAll('#days input').forEach(n=>n.checked=t.kind==='week'?w.split(',').includes(n.value):n.value==='1')
+ $('dlg').showModal();preview()
+}
+function rule(){
+ const kind=$('kind').value,[h,m]=$('at').value.split(':'),days=Array.from(document.querySelectorAll('#days input:checked'),n=>n.value).join(',')
+ const expr=kind==='cron'?$('cron').value:[+m,+h,['month','year'].includes(kind)?$('dateNum').value:'*',kind==='year'?$('monthNum').value:'*',kind==='week'?days:kind==='work'?'1-5':'*'].join(' ')
+ return {expr,kind}
+}
+let timer
+function preview(){
+ const {kind,expr}=rule(),v=++version
+ $('days').hidden=kind!=='week';$('clock').hidden=kind==='cron';$('cronBox').hidden=kind!=='cron';$('dateBox').hidden=!['month','year'].includes(kind);$('monthBox').hidden=kind!=='year'
+ clearTimeout(timer);$('preview').textContent='计算中…'
+ timer=setTimeout(async()=>{try{const d=await api({action:'preview',kind,expr});if(v===version)$('preview').textContent='下次匹配 · '+fmt(d.due)+(kind==='month'?'（小月取月底）':'')}catch(e){if(v===version)$('preview').textContent=e.message}},250)
+}
+$('form').oninput=e=>{if(!['name','msg','upload','cid'].includes(e.target.id))preview()}
+$('form').onsubmit=async e=>{
+ e.preventDefault();$('save').disabled=true
+ try{
+ const data={...rule(),action:'save',id:editing.id,revision:editing.revision,cid:$('cid').value,name:$('name').value,text:$('msg').value,cap:+$('cap').value,until_at:$('until').value?Date.parse($('until').value+'T23:59:59+08:00')/1000:0}
+ for(const file of $('upload').files){const a=(await api({},file)).attachment;files[a.id]=a.name}
+ $('upload').value='';drawFiles();await api({...data,files:Object.keys(files)});$('dlg').close();await load()
+ }catch(e){$('err').textContent=e.message}finally{$('save').disabled=false}
+}
+$('add').onclick=()=>{try{edit()}catch(e){alert(e.message)}};$('closeBtn').onclick=()=>$('dlg').close();$('reload').onclick=load;load()
+</script></html>
