@@ -23,7 +23,67 @@ if (window.supabase) window.Light=(()=>{
     "sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS",
     { auth: { storageKey: "light-chat-v1" } },
   );
-return {api,login({$,app,div,btn,el,field,invite,get,start,recovery,explain}){
+function mailForm({div,el,btn,field},p,bind,reset,done){
+ const f=el(p,"form","stack");
+ const email=field(f,"邮箱地址","","email");
+ email.autocomplete="email";email.placeholder="输入真实邮箱";
+ const password=bind?field(f,"当前密码","","password"):null;
+ if(password)password.autocomplete="current-password";
+ const send=btn(f,"发送验证码",sendCode,"sub");
+ const code=field(f,"邮箱验证码");
+ code.autocomplete="one-time-code";code.inputMode="numeric";code.maxLength=8;code.placeholder="8 位数字";
+ const next=reset?field(f,"新密码","","password"):null;
+ if(next){next.autocomplete="new-password";next.placeholder="至少 8 位"}
+ const hint=div(f,"hint",bind?"请使用自己能收信的邮箱。绑定后仍可用原账号登录。":"仅限已绑定的邮箱。");
+ const submit=el(f,"button","solid",bind?"确认绑定":reset?"重置密码并登录":"登录");
+ let sent="",busy=false,verified=false;
+ const addr=()=>email.value.trim().toLowerCase();
+ function report(e){
+   hint.textContent=e.status===429?"操作过于频繁，请稍后重试":e.code==="otp_expired"?"验证码错误或已过期":e.code==="invalid_credentials"?"当前密码错误":e.code==="weak_password"?"密码强度不足，请重新设置":e.local||"操作失败，请核对邮箱和验证码后重试";
+ }
+ function invalid(local){throw {local}}
+ async function sendCode(){
+   if(busy||send.disabled)return;
+   busy=true;send.disabled=true;submit.disabled=true;
+   try{
+    const target=addr();
+    if(!target||!email.checkValidity()||target.endsWith(".invalid"))invalid("请填写有效邮箱");
+    hint.textContent="正在发送…";
+    if(bind){
+     if(!password.value)invalid("请填写当前密码");
+     const {data:{user},error}=await api.auth.getUser();if(error)throw error;
+     const {error:bad}=await api.auth.signInWithPassword({email:user.email,password:password.value});
+     if(bad)throw bad;
+     password.value="";
+    }
+    const {error}=bind?await api.auth.updateUser({email:target}):reset?await api.auth.resetPasswordForEmail(target):await api.auth.signInWithOtp({email:target,options:{shouldCreateUser:false}});
+    if(error)throw error;
+    sent=target;hint.textContent="请查收验证码，也可以检查垃圾邮件。";code.focus();
+    let seconds=60;send.textContent="60 秒后重发";
+    const timer=setInterval(()=>{if(!send.isConnected||!--seconds){clearInterval(timer);send.disabled=false;send.textContent="重新发送"}else send.textContent=seconds+" 秒后重发"},1000);
+   }catch(e){report(e);send.disabled=false}finally{busy=false;submit.disabled=false}
+ }
+ f.onsubmit=async e=>{
+  e.preventDefault();if(busy)return;busy=true;submit.disabled=true;
+  try{
+   if(!sent||sent!==addr())invalid("请先向当前邮箱发送验证码");
+   if(reset&&(next.value.length<8||new TextEncoder().encode(next.value).length>72))invalid("新密码至少 8 位，最多 72 字节");
+   if(!verified){
+    if(!/^\d{8}$/.test(code.value.trim()))invalid("请输入 8 位验证码");
+    const {data,error}=await api.auth.verifyOtp({email:sent,token:code.value.trim(),type:bind?"email_change":reset?"recovery":"email"});
+    if(error)throw error;
+    if(!data.user||data.user.email?.toLowerCase()!==sent)invalid("邮箱验证尚未完成");
+    verified=data.user;
+    email.disabled=code.disabled=true;send.hidden=true;
+   }
+   if(reset){const {error}=await api.auth.updateUser({password:next.value});if(error)throw error}
+   await done(verified);
+  }catch(e){report(e)}finally{busy=false;submit.disabled=false}
+ };
+}
+
+
+return {api,mailForm,login({$,app,div,btn,el,field,invite,get,start,recovery,explain}){
   function login(type = "游客") {
     const p = $("login");
     p.replaceChildren();
@@ -39,6 +99,12 @@ return {api,login({$,app,div,btn,el,field,invite,get,start,recovery,explain}){
     const row = div(p, "flex");
     for (const t of ["游客", "登录", "注册"])
       btn(row, t, () => login(t), "grow " + (type === t ? "on" : ""));
+    if(type==="验证码登录"||type==="找回密码"){
+      el(p,"h3","",type);
+      mailForm({div,el,btn,field},p,false,type==="找回密码",async u=>{try{await start(u)}catch{recovery()}});
+      btn(p,"返回账号登录",()=>login("登录"),"sub");
+      return;
+    }
     const f = el(p, "form", "stack"),
       guest = type === "游客";
     const name = type !== "登录" ? field(f, "昵称") : null;
@@ -77,8 +143,13 @@ return {api,login({$,app,div,btn,el,field,invite,get,start,recovery,explain}){
       "hint",
       guest
         ? "游客只在当前浏览器有效，默认连续 24 小时未发言将注销，仅可参与临时私聊和临时群。"
-        : "账号不区分大小写，无需邮箱。请妥善保存密码，暂不支持自助找回。",
+        : "可在「我的资料」绑定邮箱，用于验证码登录和找回密码。",
     );
+    if(!guest){
+      const links=div(p,"flex");
+      btn(links,"验证码登录",()=>login("验证码登录"),"grow sub");
+      btn(links,"忘记密码",()=>login("找回密码"),"grow sub");
+    }
     f.onsubmit = async (e) => {
       e.preventDefault();
       if (go.disabled) return;
@@ -120,10 +191,11 @@ return {api,login({$,app,div,btn,el,field,invite,get,start,recovery,explain}){
         const data = await get(
           guest
             ? api.auth.signInAnonymously({ options: { data: { nick } } })
-            : api.auth.signInWithPassword({
-                email: username + "@users.chat.invalid",
-                password: pass.value,
-              }),
+            : (async()=>{
+               const {data,error}=await api.functions.invoke("ch-alias-login",{body:{username,password:pass.value}});
+               if(error)return api.auth.signInWithPassword({email:username+"@users.chat.invalid",password:pass.value});
+               return api.auth.setSession(data);
+              })(),
         );
         if (pass) pass.value = "";
         if (confirm) confirm.value = "";

@@ -1864,6 +1864,17 @@ let typingAt = 0;
       me.is_anonymous ? "游客" : me.email.split("@")[0],
     );
     copyHandle(info, x);
+    if(!me.is_anonymous){
+      const bound=!me.email.endsWith("@users.chat.invalid");
+      if(bound){
+        div(p,"hint","已绑定邮箱 · "+me.email);
+        api.rpc("ch_my_alias").then(({data})=>{if(data)info.querySelector(".personName").textContent=data});
+      }
+      btn(p,bound?"更换邮箱":"绑定邮箱",()=>{
+        const box=pop(bound?"更换邮箱":"绑定邮箱");
+        Light.mailForm({div,el,btn,field},box,true,false,u=>{me=u;profile();toast("邮箱已验证")});
+      },"sub");
+    }
     if(me.is_anonymous){
       const line=div(p,"hint","游客 · 临时身份，退出后无法找回");
       guestSeen().then(()=>{if(guestRules?.expires&&guestRules.enabled)line.textContent="游客 · 剩余 "+remaining(guestRules.expires)+"，发送消息续期。"});
