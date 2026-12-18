@@ -39,7 +39,7 @@ function mailForm({div,el,btn,field},p,bind,reset,done){
  let sent="",busy=false,verified=false;
  const addr=()=>email.value.trim().toLowerCase();
  function report(e){
-   hint.textContent=e.status===429?"操作过于频繁，请稍后重试":e.code==="otp_expired"?"验证码错误或已过期":e.code==="invalid_credentials"?"当前密码错误":e.code==="weak_password"?"密码强度不足，请重新设置":e.local||"操作失败，请核对邮箱和验证码后重试";
+   hint.textContent=e.code==="over_email_send_rate_limit"?"项目发信额度暂时用完，请稍后重试":e.status===429?(/(\d+) seconds?/i.test(e.message)?"请等 "+e.message.match(/(\d+) seconds?/i)[1]+" 秒后重试":"请求受到限制，请稍后再试"):e.code==="otp_expired"?"验证码错误或已过期":e.code==="invalid_credentials"?"当前密码错误":e.code==="weak_password"?"密码强度不足，请重新设置":e.local||"操作失败，请核对邮箱和验证码后重试";
  }
  function invalid(local){throw {local}}
  async function sendCode(){
@@ -59,7 +59,7 @@ function mailForm({div,el,btn,field},p,bind,reset,done){
     const {error}=bind?await api.auth.updateUser({email:target}):reset?await api.auth.resetPasswordForEmail(target):await api.auth.signInWithOtp({email:target,options:{shouldCreateUser:false}});
     if(error)throw error;
     sent=target;hint.textContent="请查收验证码，也可以检查垃圾邮件。";code.focus();
-    let seconds=60;send.textContent="60 秒后重发";
+    let seconds=30;send.textContent="30 秒后重发";
     const timer=setInterval(()=>{if(!send.isConnected||!--seconds){clearInterval(timer);send.disabled=false;send.textContent="重新发送"}else send.textContent=seconds+" 秒后重发"},1000);
    }catch(e){report(e);send.disabled=false}finally{busy=false;submit.disabled=false}
  }

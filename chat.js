@@ -105,6 +105,7 @@
   }
   function pop(title, wide = false) {
     close();
+    modal.dataset.explicitClose=String(["我的资料","绑定邮箱","更换邮箱"].includes(title));
     modal.className = wide ? "lightbox" : "";
     modal.replaceChildren();
     let h = div(modal, "flex head");
@@ -116,9 +117,10 @@
   }
   modal.oncancel = (e) => {
     e.preventDefault();
-    close();
+    if(modal.dataset.explicitClose!=="true")close();
   };
   modal.onclick = (e) => {
+    if(modal.dataset.explicitClose==="true")return;
     const b = modal.getBoundingClientRect();
     if (
       e.target === modal &&
@@ -1940,7 +1942,7 @@ let typingAt = 0;
           if (x.avatar_rev !== v) portraits.delete(x.avatar_rev);
           if(v&&src)portraits.delete(v);
           people[me.id] = { ...x, nick, bio: signature, avatar_rev: v };
-          if (p.isConnected) close();
+          if (p.isConnected) photo = null;
           nav();
           sidebar();
           header();
