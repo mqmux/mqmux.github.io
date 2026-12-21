@@ -1102,7 +1102,11 @@ function nav() {
     };
     await load(index);
   }
-  function fileView(p, x) {
+  function fileView(p, x, existing) {
+    if(existing?.dataset.source===x.attachment && existing.querySelector(".thumb")){
+      p.append(existing);
+      return;
+    }
     const image = isPhoto(x),
       audio = x.mime?.startsWith("audio/");
     const frame = div(p, "attachment");
@@ -1129,16 +1133,25 @@ function nav() {
     if (image) {
       elmt.title = "点击查看大图";
       pic.alt = x.filename;
+      frame.dataset.source=x.attachment;
+      elmt.style.width="260px";
+      elmt.style.aspectRatio="4 / 3";
+      pic.style.height="100%";
       pic.loading = "lazy";
       pic.draggable = false;
       pic.onload = () => {
+        const follow=pic.isConnected && near() && $("newer").hidden;
+        const before=frame.getBoundingClientRect();
         const w = Math.min(
           360,
           pic.naturalWidth,
           (pic.naturalWidth * 310) / pic.naturalHeight,
         );
         elmt.style.width = w + "px";
-        if (pic.isConnected && $("newer").hidden) bottom();
+        elmt.style.aspectRatio=pic.naturalWidth+" / "+pic.naturalHeight;
+        if (follow) bottom();
+        else if(pic.isConnected && before.bottom<=stream.getBoundingClientRect().top)
+          stream.scrollTop+=frame.getBoundingClientRect().height-before.height;
       };
       tool(frame, "download", "下载原图", save).classList.add("quickSave");
     } else {
@@ -1217,8 +1230,10 @@ function nav() {
   }
   function paint() {
     if (!room) return;
-    const y = stream.scrollTop;
-    watchCards.disconnect();
+    const y = stream.scrollTop; watchCards.disconnect();
+    const photos=new Map();
+    for(const frame of stream.querySelectorAll(".attachment[data-source]"))
+      photos.set(frame.closest(".msg").id,frame);
     stream.replaceChildren();
     if (more)
       btn(
@@ -1292,7 +1307,7 @@ function nav() {
           "quote",
         );
       }
-      if (x.attachment) fileView(bubble, x);
+      if (x.attachment) fileView(bubble, x, photos.get(line.id));
       const shared=!x.attachment&&/^\[轻问 #([1-9]\d{0,14})\] ([\s\S]*?)\r?\nhttps?:\/\/\S+?#post\/\1\s*$/.exec(x.body||"");
       if(shared)shareCard(bubble,Number(shared[1]),shared[2]);
       else if (x.body) rich(x.attachment ? div(bubble, "caption") : bubble, x.body,x.sender===botId);
