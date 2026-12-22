@@ -580,10 +580,10 @@
         }
         if(g){
           const controls=row(view);
-          const late=!g.checked||Date.now()-Date.parse(g.checked)>660000;
+          const late=!g.checked||Date.now()-Date.parse(g.checked)>3900000;
           const last=history.find(x=>!x.n&&x.info!=="ok");
           const state=!g.enabled?"自动回收已暂停":late?"等待定时检查":last&&/HTTP|超时|仍存在|错误|未收到/.test(last.info)?"上次回收异常 · 自动重试":"自动回收已开启";
-          small(controls,state+(g.checked?" · 最近检查 "+time(g.checked):"")+(g.enabled&&!late?" · 下次检查 "+time(new Date(Math.ceil(Date.now()/300000)*300000).toISOString()):""),"grow");
+          small(controls,state+(g.checked?" · 最近检查 "+time(g.checked):"")+(g.enabled&&!late?" · 下次检查 "+time(new Date((Math.floor(Date.now()/3600000)+1)*3600000).toISOString()):""),"grow");
           const scan=btn(controls,"立即扫描",async()=>{
             scan.disabled=true;
             try{
@@ -615,7 +615,7 @@
               close();await query();toast("回收设置已更新");
             },"on");
           });
-          small(view,"撤回或删除后优先回收。未发出的上传保护 "+g.minutes+" 分钟，用户头像不参与清理。");
+          small(view,"每小时整点扫描，整点后 3 分钟核验结果。撤回或删除后优先回收。未发出的上传保护 "+g.minutes+" 分钟，用户头像不参与清理。");
         }else small(view,"自动回收状态暂不可用");
         const h = row(view),
           chosen = new Map(),
@@ -789,7 +789,7 @@
             bytes(x.bytes),
             (td) => {
               const minutes=Math.ceil((Date.parse(x.created)+(g?.minutes||30)*60000-Date.now())/60000);
-              const hint=g?.enabled?(x.status==="new"?" · 剩 "+Math.max(0,minutes)+" 分钟":x.status==="ready"?" · 预计 5 分钟内":""):"";
+              const hint=g?.enabled?(x.status==="new"?" · 保护期剩 "+Math.max(0,minutes)+" 分钟":x.status==="ready"?" · 下次扫描":""):"";
               el(td,"span",statuses[x.status]+hint,"pill");
               if (x.post_key) small(td, "#" + x.post_key);
             },
