@@ -11,7 +11,7 @@
           rooms: "会话管理",
           due: "定时消息",
           audit: "操作日志",
-          ai: "AI 机器人",
+          ai: "AI 机器人",system:"系统设置",
         };
       const paths = [
         "M4 20V9m8 11V3m8 17v-7",
@@ -136,7 +136,9 @@
           }
           throw Error(
             {
-              invalid: "管理密钥不正确",
+              invalid: "管理密钥不正确或登录已失效",
+              wrong_key:"当前密钥不正确",
+              format:"请检查新密钥格式",
               range: "日期范围请控制在 366 天内",
               owner: "请先移交该用户管理的群聊",
               changed: "数据已发生变化，请刷新后再操作",
@@ -220,7 +222,7 @@
         const list = !inventory && ["messages", "files"].includes(t),
           r = ["stats", "people", "rooms"].includes(t);
         $("range").hidden = !(r || list);
-        $("filters").hidden = ["ask_list","temporary"].includes(t)||inventory || t === "audit" || t === "ai";
+        $("filters").hidden = ["ask_list","temporary","system"].includes(t)||inventory || t === "audit" || t === "ai";
         $("category").hidden = !list;
         $("q").hidden = !list && !["people", "rooms"].includes(t);
         $("q").placeholder =
@@ -265,7 +267,7 @@
       Object.entries(tabs).forEach(([k, t], i) => {
         let b = btn($("nav"), t, () => navigate(k));
         b.dataset.id = k;
-        b.insertAdjacentHTML("afterbegin", icon(paths[Object.keys(tabs).indexOf(k)-2]||paths[k==="temporary"?5:1]));
+        b.insertAdjacentHTML("afterbegin", icon(k==="system"?"M4 6h16M4 12h16M4 18h16M9 3v6M15 9v6M8 15v6":paths[Object.keys(tabs).indexOf(k)-2]||paths[k==="temporary"?5:1]));
       });
       function fields() {
         if (inventory)
@@ -312,6 +314,11 @@
             (!f.start || !f.end || f.start > f.end || days() > 366)
           )
             throw Error("请选取有效日期，最多 366 天");
+          if(tab==="system"){
+            const pack=await call("devices");
+            if(v===ticket){$("stamp").textContent="管理中心 · 北京时间";systemSettings(pack)}
+            return;
+          }
           const [d, items, life] = await Promise.all([
             call(
               "stats",
@@ -409,21 +416,19 @@
         key = input;
         b.textContent = "正在验证…";
         try {
-          await setup("stats");
-          if (!key || key !== input) return;
           remembered = restore;
-          if (!restore && $("remember").checked) {
-            try {
-              const { session } = await call("remember");
-              if (!session || key !== input) throw Error();
-              localStorage.setItem(loginSlot, session);
-              key = session;
-              remembered = true;
-            } catch {
-              if (!key) return;
-              toast("已登录，但未能记住此设备");
+          if(!restore){
+            const keep=$("remember").checked;
+            const {session}=await call("remember",{temporary:!keep});
+            if(!session||key!==input)throw Error("登录失败");
+            key=session;
+            if(keep){
+              try{localStorage.setItem(loginSlot,session);remembered=true}
+              catch{toast("已登录，但未能记住此设备")}
             }
           }
+          await setup("stats");
+          if(!key)return;
           if (!remembered) forgetLocal();
           $("key").value = "";
           $("app").hidden = false;
@@ -565,6 +570,71 @@
       $("bucketQ").onkeydown = (e) => {
         if (e.key === "Enter" && !e.isComposing) run(query);
       };
+      function systemSettings(pack){
+        const devices=pack.devices;
+        if(!Array.isArray(devices))throw Error("请刷新后重试");
+        const header=row(view);
+        const intro=div(header,"","grow");
+        el(intro,"h2","管理密钥");
+        small(intro,pack.changed?"上次修改 "+time(pack.changed):"当前使用初始管理密钥");
+        function exitHere(){
+          if(saved()===key)forgetLocal();
+          logout();
+        }
+        btn(header,"修改密钥",()=>{
+          const p=pop("修改管理密钥");
+          small(p,"使用 12–128 位英文、数字或符号，不含空格。保存后所有设备都需重新登录。");
+          const fields=["当前密钥","新密钥","再次输入新密钥"].map((t,i)=>{
+            const field=input(p,t,"",i?128:512);
+            field.type="password";field.autocomplete=i?"new-password":"current-password";
+            return field;
+          });
+          const save=btn(row(p),"保存并退出",async()=>{
+            const [old,next,confirm]=fields.map(f=>f.value);
+            if(!old)return toast("请输入当前密钥");
+            if(!/^[!-~]{12,128}$/.test(next)||next.startsWith("lc_session_"))return toast("请按要求设置新密钥，不能以 lc_session_ 开头");
+            if(next===old)return toast("请使用不同的新密钥");
+            if(next!==confirm)return toast("两次输入的新密钥不一致");
+            save.disabled=true;
+            try{
+              await call("rotate",{old,next,confirmed:true});
+              exitHere();toast("密钥已更新，请重新登录");
+            }finally{save.disabled=false}
+          },"on");
+          fields[0].focus();
+        },"on");
+        const bar=row(view);
+        el(bar,"h2","登录设备 · "+devices.length,"grow");
+        function revoke(d){
+          const p=pop(d?"注销此设备":"注销所有设备");
+          div(p,d?"该浏览器下次请求时将需要重新登录。":"包括当前浏览器在内的所有管理凭证将失效。请先确认你记得管理密钥。");
+          const b=btn(row(p),"确认注销",async()=>{
+            b.disabled=true;
+            try{
+              await call(d?"revoke":"all",{device:d?.id,confirmed:true});
+              if(!d||d.current){exitHere();toast("已注销");return}
+              close();await query();toast("设备已注销");
+            }finally{b.disabled=false}
+          },"danger");
+        }
+        btn(bar,"注销所有设备",()=>revoke(null),"danger");
+        small(view,"按浏览器登录凭证列出，同一设备可能有多条记录。时间为北京时间。");
+        for(const d of devices){
+          const agent=d.agent||"";
+          const os=/Android/.test(agent)?"Android":/iPhone|iPad/.test(agent)?"iOS":/Windows/.test(agent)?"Windows":/Macintosh/.test(agent)?"macOS":/Linux/.test(agent)?"Linux":"未知系统";
+          const browser=/Edg/.test(agent)?"Edge":/Firefox|FxiOS/.test(agent)?"Firefox":/Chrome|CriOS/.test(agent)?"Chrome":/Safari/.test(agent)?"Safari":"浏览器";
+          const card=el(view,"article");card.style.cssText="padding:16px 0;border-bottom:1px solid #8883;overflow-wrap:anywhere";
+          const line=row(card);
+          el(line,"strong",agent?os+" · "+browser:"旧版登录","grow");
+          if(d.current)el(line,"span","当前设备","pill");
+          if(d.temporary)el(line,"span","临时登录","pill");
+          btn(line,"注销",()=>revoke(d));
+          small(card,d.site||"未知站点");
+          small(card,"登录 "+time(d.login)+" · 最近访问 "+time(d.seen));
+        }
+      }
+
+
       function storageList(pack) {
         if (!pack.rows) throw Error("暂时无法读取存储，请刷新重试");
         const g=pack.gc,history=pack.history||[];
