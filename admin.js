@@ -137,7 +137,7 @@
           throw Error(
             {
               invalid: "管理密钥不正确或登录已失效",
-              wrong_key:"当前密钥不正确",
+              same_key:"请使用不同的新密钥",
               format:"请检查新密钥格式",
               range: "日期范围请控制在 366 天内",
               owner: "请先移交该用户管理的群聊",
@@ -584,20 +584,20 @@
         btn(header,"修改密钥",()=>{
           const p=pop("修改管理密钥");
           small(p,"使用 12–128 位英文、数字或符号，不含空格。保存后所有设备都需重新登录。");
-          const fields=["当前密钥","新密钥","再次输入新密钥"].map((t,i)=>{
-            const field=input(p,t,"",i?128:512);
-            field.type="password";field.autocomplete=i?"new-password":"current-password";
+          const fields=["新密钥","再次输入新密钥"].map((t)=>{
+            const field=input(p,t,"",128);
+            field.type="password";field.autocomplete="new-password";
             return field;
           });
           const save=btn(row(p),"保存并退出",async()=>{
-            const [old,next,confirm]=fields.map(f=>f.value);
-            if(!old)return toast("请输入当前密钥");
+            const [next,confirm]=fields.map(f=>f.value);
+
             if(!/^[!-~]{12,128}$/.test(next)||next.startsWith("lc_session_"))return toast("请按要求设置新密钥，不能以 lc_session_ 开头");
-            if(next===old)return toast("请使用不同的新密钥");
+
             if(next!==confirm)return toast("两次输入的新密钥不一致");
             save.disabled=true;
             try{
-              await call("rotate",{old,next,confirmed:true});
+              await call("rotate",{next,confirmed:true});
               exitHere();toast("密钥已更新，请重新登录");
             }finally{save.disabled=false}
           },"on");
@@ -623,7 +623,7 @@
           const agent=d.agent||"";
           const os=/Android/.test(agent)?"Android":/iPhone|iPad/.test(agent)?"iOS":/Windows/.test(agent)?"Windows":/Macintosh/.test(agent)?"macOS":/Linux/.test(agent)?"Linux":"未知系统";
           const browser=/Edg/.test(agent)?"Edge":/Firefox|FxiOS/.test(agent)?"Firefox":/Chrome|CriOS/.test(agent)?"Chrome":/Safari/.test(agent)?"Safari":"浏览器";
-          const card=el(view,"article");card.style.cssText="padding:16px 0;border-bottom:1px solid #8883;overflow-wrap:anywhere";
+          const card=el(view,"article");card.style.cssText="padding:16px;overflow-wrap:anywhere;display:grid;gap:6px";
           const line=row(card);
           el(line,"strong",agent?os+" · "+browser:"旧版登录","grow");
           if(d.current)el(line,"span","当前设备","pill");
