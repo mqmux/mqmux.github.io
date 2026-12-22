@@ -525,9 +525,9 @@
 
       const statuses = {
         linked: "使用中",
-        new: "新上传",
-        waiting: "等待清理",
-        ready: "可自动清理",
+        new: "上传保护中",
+        waiting: "回收中",
+        ready: "待回收",retry:"回收失败 · 待重试",
       };
       $("uploadLimit").onclick = () => run(async () => {
         const config = await call("upload_limit");
@@ -542,7 +542,7 @@
         field.max = 50;
         field.step = 1;
         field.value = config.mb;
-        small(p, "默认 5 MB，可设置为 1–50 的整数。保存后对新上传生效。");
+        small(p, "默认 5 MB，可设置为 1–50 的整数。保存后对上传保护中生效。");
         const bar = row(p);
         btn(bar, "填入默认值", () => { field.value = 5; });
         const save = btn(bar, "保存", async () => {
@@ -567,22 +567,56 @@
       };
       function storageList(pack) {
         if (!pack.rows) throw Error("暂时无法读取存储，请刷新重试");
-        const cards = div(view, "", "cards");
-        for (const [name, count, detail] of [
-          ["聊天文件", pack.count, bytes(pack.bytes)],
-          ["使用中", pack.count - pack.unused, bytes(pack.bytes - pack.free)],
-          ["未引用", pack.unused, bytes(pack.free)],
-          ["满足自动清理条件", pack.ready, "上传已满 24 小时"],
-        ]) {
-          const item = el(cards, "article");
-          small(item, name);
-          el(item, "strong", count);
-          small(item, detail);
+        const g=pack.gc,history=pack.history||[];
+        const cards=div(view,"","cards");
+        const summary=[
+          ["正常使用",pack.count-pack.unused,bytes(pack.bytes-pack.free)],
+          ["未引用",pack.unused,bytes(pack.free)+" · 含保护期"],
+        ];
+        if(g)summary.push(["今日已回收",pack.today+" 个","北京时间"],["累计释放",bytes(g.space),g.total+" 个文件"]);
+        for(const [label,value,detail] of summary){
+          const item=el(cards,"article");
+          small(item,label);el(item,"strong",value);small(item,detail);
         }
-        small(
-          view,
-          "此处只管理聊天文件，用户头像单独存放，不受清理影响。每天北京时间 03:17 自动检查，清理上传满 24 小时且没有消息引用的文件，每批最多 500 个。文件年龄从上传时算起。新上传的文件保护 10 分钟。",
-        );
+        if(g){
+          const controls=row(view);
+          const late=!g.checked||Date.now()-Date.parse(g.checked)>660000;
+          const last=history.find(x=>!x.n&&x.info!=="ok");
+          const state=!g.enabled?"自动回收已暂停":late?"等待定时检查":last&&/HTTP|超时|仍存在|错误|未收到/.test(last.info)?"上次回收异常 · 自动重试":"自动回收已开启";
+          small(controls,state+(g.checked?" · 最近检查 "+time(g.checked):"")+(g.enabled&&!late?" · 下次检查 "+time(new Date(Math.ceil(Date.now()/300000)*300000).toISOString()):""),"grow");
+          const scan=btn(controls,"立即扫描",async()=>{
+            scan.disabled=true;
+            try{
+              const result=await call("inventory",{gc:"scan"});
+              if(!result.gc)throw Error("扫描未完成");
+              toast("扫描完成，符合条件的文件将在后台回收");
+              await query();
+            }finally{scan.disabled=!g.enabled}
+          });
+          scan.disabled=!g.enabled;
+          btn(controls,"清理记录",()=>{
+            const p=pop("清理记录");
+            small(p,"最近 30 天内的 30 条记录 · 按存储实际移除结果统计");
+            if(!history.length)div(p,"暂无记录");
+            for(const x of history){
+              const r=row(p);small(r,time(x.at),"grow");
+              div(r,x.info.replace(/ok/g,"已回收")+(x.n?" · "+x.n+" 个 · "+bytes(x.b):""));
+            }
+          });
+          btn(controls,"清理设置",()=>{
+            const p=pop("自动回收");
+            const active=el(p,"select");options(active,[["on","开启自动回收"],["off","暂停自动回收"]],g.enabled?"on":"off");
+            small(p,"未发出的上传文件保护期");
+            const age=el(p,"select");options(age,[["30","30 分钟"],["60","1 小时"],["180","3 小时"],["1440","24 小时"]],String(g.minutes));
+            small(p,"撤回、删除消息及销毁会话后，无其他消息引用的附件可直接回收。保护期只适用于未关联消息的上传。回收后无法恢复，不涉及头像。");
+            btn(row(p),"保存",async()=>{
+              const result=await call("inventory",{gc:"settings",enabled:active.value==="on",minutes:Number(age.value)});
+              if(!result.gc)throw Error("保存失败");
+              close();await query();toast("回收设置已更新");
+            },"on");
+          });
+          small(view,"撤回或删除后优先回收。未发出的上传保护 "+g.minutes+" 分钟，用户头像不参与清理。");
+        }else small(view,"自动回收状态暂不可用");
         const h = row(view),
           chosen = new Map(),
           boxes = [];
@@ -732,7 +766,7 @@
         for (const x of pack.rows) {
           add([
             (td) => {
-              if (["waiting", "ready"].includes(x.status)) {
+              if (["retry", "ready"].includes(x.status) && Date.now()-Date.parse(x.created)>600000) {
                 const b = el(td, "input");
                 b.type = "checkbox";
                 b.setAttribute("aria-label", "选择文件 " + name(x));
@@ -754,7 +788,9 @@
             },
             bytes(x.bytes),
             (td) => {
-              el(td, "span", statuses[x.status], "pill");
+              const minutes=Math.ceil((Date.parse(x.created)+(g?.minutes||30)*60000-Date.now())/60000);
+              const hint=g?.enabled?(x.status==="new"?" · 剩 "+Math.max(0,minutes)+" 分钟":x.status==="ready"?" · 预计 5 分钟内":""):"";
+              el(td,"span",statuses[x.status]+hint,"pill");
               if (x.post_key) small(td, "#" + x.post_key);
             },
             time(x.created),
@@ -1521,6 +1557,7 @@
         b.forEach((x) => (x.disabled = true));
         try {
           const result = await call(op, { ...args, confirmed: "yes" });
+          if(op==="detach")await call("inventory",{gc:"scan"}).catch(()=>null);
           close();
           toast(labels[op] + "成功 · " + result.count + " 项");
           selected.clear();
@@ -1918,7 +1955,7 @@
             (file
               ? "仅移除附件，保留消息文字。"
               : "永久删除整条消息及关联附件。") +
-            "原文件稍后由清理任务回收。",
+            "开启自动回收后，无其他消息引用的原文件将永久清理。",
           true,
         );
       }

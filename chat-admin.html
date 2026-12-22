@@ -769,9 +769,9 @@
           ><select id="bucketStatus" aria-label="引用状态">
             <option value="">全部状态</option>
             <option value="unused">所有未引用</option>
-            <option value="waiting">等待清理</option>
-            <option value="ready">可自动清理</option>
-            <option value="new">新上传</option>
+            <option value="waiting">回收中</option>
+            <option value="ready">待回收</option><option value="retry">回收失败</option>
+            <option value="new">上传保护中</option>
             <option value="linked">使用中</option></select
           ><input
             id="bucketQ"
@@ -807,6 +807,6 @@
     <div id="progress" hidden></div>
     <dialog id="modal"></dialog>
     <script src="./common.js?v=q5"></script>
-    <script src="./admin.js?v=q5"></script>
+    <script src="./admin.js?v=gc11"></script>
   </body>
 </html>
