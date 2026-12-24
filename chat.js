@@ -1228,6 +1228,7 @@ function nav() {
     });
     watchCards.observe(card);
   }
+  const recentRecalls=new Map();
   function paint() {
     if (!room) return;
     const y = stream.scrollTop; watchCards.disconnect();
@@ -1264,7 +1265,19 @@ function nav() {
       last = Date.parse(x.sent);
       if (x.recalled) {
         previous=null;
-        div(stream, "stamp", (!x.sender&&x.guest_post?"游客":nick(x.sender)) + " 的消息已撤回");
+        const own=x.sender===me.id;
+        const notice=div(stream,"stamp",own?"你撤回了一条消息":(!x.sender&&x.guest_post?"游客":nick(x.sender))+" 的消息已撤回");
+        const entry=own&&recentRecalls.get(x.id);
+        if(entry&&entry.until>Date.now()){
+          entry.button=btn(notice,"重新编辑",()=>{
+            if(entry.until<=Date.now())return;
+            if(draft.value||file)return toast("请先处理输入框里的草稿或附件");
+            draft.value=entry.text;
+            recentRecalls.delete(x.id);
+            entry.button.remove();
+            draft.focus();draft.oninput();
+          },"recallEdit");
+        }
         continue;
       }
       const self = x.sender === me.id,
@@ -1492,17 +1505,17 @@ function nav() {
       btn(
         d,
         "撤回",
-        () =>
-          ask(
-            "撤回消息",
-            "其他成员将无法在聊天中继续查看这条消息。",
-            async () => {
-              await rpc("recall", { r: x.room, num: x.id });
-              refresh(true);
-            },
-            "撤回",
-            true,
-          ),
+        async () => {
+          const text=x.sender===me.id&&!x.attachment&&!x.expires?x.body:null;
+          const id=x.id;
+          await rpc("recall", { r: x.room, num: id });
+          if(text){
+            const entry={text,until:Date.now()+120000};
+            recentRecalls.set(id,entry);
+            setTimeout(()=>{recentRecalls.delete(id);entry.button?.remove()},120000);
+          }
+          refresh(true);
+        },
         "danger",
       );
   
