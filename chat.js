@@ -7,7 +7,7 @@
     stream = $("stream"),
     draft = $("draft");
   const api=Light.api;
-  const icons = {bell:"M4 17h16l-2-4V9a6 6 0 00-12 0v4zM10 20h4",
+  const icons = {edit:"M4 16L16 4l4 4L8 20H4zM13 7l4 4",undo:"M9 4L3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3",bell:"M4 17h16l-2-4V9a6 6 0 00-12 0v4zM10 20h4",
     download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
     cross: "M5 5l14 14M19 5L5 19",
     plus: "M5 12h14M12 5v14",
@@ -1314,7 +1314,7 @@ function nav() {
       bubble.oncontextmenu = (e) => {
         if (!getSelection().toString()) {
           e.preventDefault();
-          actions(x);
+          actions(x, e);
         }
       };
       const ops = div(c, "msgTools");
@@ -1324,13 +1324,13 @@ function nav() {
         extra();
         draft.focus();
       });
-      tool(ops, "face", "表情回应", () => actions(x));
+      const faceButton=tool(ops,"face","表情回应",()=>actions(x,faceButton,true));
       if (x.body)
         tool(ops, "copy", "复制文字", async () => {
           await navigator.clipboard.writeText(x.body);
           toast("已复制");
         });
-      tool(ops, "more", "消息操作", () => actions(x)).classList.add("more");
+      const moreButton=tool(ops,"more","消息操作",()=>actions(x,moreButton));moreButton.classList.add("more");
       const rs = reacts.filter((t) => t.post === x.id);
       if (rs.length) {
         const d = div(c, "");
@@ -1418,10 +1418,13 @@ function nav() {
     await rpc("react", { r: x.room, num: x.id, arg: emoji });
     refresh(true);
   }
-  function actions(x) {
-    const p = pop("消息操作"),
+  let dismissActions;
+  function actions(x, anchor, reactionsOnly=false) {
+    dismissActions?.();
+    const p = div(document.body,"messageFlyout"),
       bar = div(p, "emojis");
-    if(x.sender===me.id&&x.body&&!x.expires&&current()?.kind==="hall"&&!me.is_anonymous)btn(p,"整理为轻问草稿",()=>{
+    const d=div(p,"flyItems");
+    if(x.sender===me.id&&x.body&&!x.expires&&current()?.kind==="hall"&&!me.is_anonymous)btn(d,"整理为轻问草稿",()=>{
       const d=pop("选择自己的大厅发言"),choices=[];
       div(d,"hint","仅显示当前已加载、未设消失时间的本人发言。整理后先进入草稿。");
       for(const item of posts.filter(m=>m.sender===me.id&&m.body&&!m.recalled&&!m.expires)){
@@ -1432,7 +1435,7 @@ function nav() {
     },"sub");
     for (const e of ["👍", "❤️", "😂", "🎉", "👌", "👀", "🙏"])
       btn(bar, e, () => react(x, e));
-    const d = div(p, "menu");
+
     btn(d, "引用回复", () => {
       reply = x;
       schedule = null;
@@ -1502,6 +1505,37 @@ function nav() {
           ),
         "danger",
       );
+  
+    const glyphs={"引用回复":"reply","复制":"copy","收藏到此设备":"star","取消收藏":"star","转发文字":"send","整理为轻问草稿":"clip","编辑":"edit","撤回":"undo"};
+    for(const b of d.children)b.insertAdjacentHTML("afterbegin",icon(glyphs[b.textContent]));
+    if(reactionsOnly)d.remove();
+    p.setAttribute("aria-label",reactionsOnly?"表情回应":"消息操作");
+    p.setAttribute("role","group");
+    const trigger=anchor instanceof Element?anchor:null;
+    const r=trigger?trigger.getBoundingClientRect():{left:anchor.clientX,right:anchor.clientX,top:anchor.clientY,bottom:anchor.clientY};
+    const vv=window.visualViewport,L=vv?.offsetLeft||0,T=vv?.offsetTop||0;
+    const W=vv?.width||innerWidth,H=vv?.height||innerHeight;
+    p.style.maxHeight=(H-16)+"px";p.style.maxWidth=(W-16)+"px";
+    const w=p.offsetWidth,h=p.offsetHeight;
+    let left=r.right+6,top=r.top;
+    if(left+w>L+W-8)left=r.left-w-6;
+    if(left<L+8){left=r.right-w;top=r.bottom+6;if(top+h>T+H-8)top=r.top-h-6}
+    p.style.left=Math.max(L+8,Math.min(left,L+W-w-8))+"px";
+    p.style.top=Math.max(T+8,Math.min(top,T+H-h-8))+"px";
+    const ctrl=new AbortController(),opts={capture:true,signal:ctrl.signal};
+    const hide=()=>{ctrl.abort();p.remove();dismissActions=null};
+    dismissActions=hide;
+    p.addEventListener("click",e=>{if(e.target.closest("button"))hide()});
+    document.addEventListener("pointerdown",e=>{if(!p.contains(e.target)&&!trigger?.contains(e.target))hide()},opts);
+    document.addEventListener("focusin",e=>{if(!p.contains(e.target))hide()},opts);
+    window.addEventListener("resize",hide,opts);
+    stream.addEventListener("scroll",hide,opts);
+    p.onkeydown=e=>{
+      if(e.key==="Escape"){e.stopPropagation();hide();trigger?.focus({preventScroll:true});return}
+      const step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];
+      if(step){e.preventDefault();const buttons=[...p.querySelectorAll("button")];buttons[(buttons.indexOf(document.activeElement)+step+buttons.length)%buttons.length].focus()}
+    };
+    p.tabIndex=-1;p.focus({preventScroll:true});
   }
   function clearCompose() { hideMention();
     draft.value = "";

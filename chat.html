@@ -9,7 +9,18 @@
     />
     <title>轻聊</title>
     <link rel="stylesheet" href="./common.css?v=q7">
-  </head>
+  <style>
+.messageFlyout{position:fixed;z-index:10000;width:224px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);box-shadow:0 5px 22px #0003,0 1px 4px #0002;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;outline:none}
+.messageFlyout .emojis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0}
+.messageFlyout button{display:flex;align-items:center;justify-content:flex-start;gap:11px;width:100%;min-width:0;padding:0 11px;height:34px;border:0;border-radius:6px;background:transparent;font-size:14px;font-weight:400;color:inherit}
+.messageFlyout .emojis button{padding:0;justify-content:center;font-size:18px}
+.messageFlyout .flyItems{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.messageFlyout button svg{width:17px;height:17px;color:var(--muted)}
+.messageFlyout button:is(:hover,:focus-visible){background:var(--hover)}
+.messageFlyout button.danger,.messageFlyout button.danger svg{color:#ec6565}
+.messageFlyout button.danger:hover{background:#e55b5b16}
+@media(pointer:coarse){.messageFlyout{width:264px}.messageFlyout button{height:42px}}
+</style></head>
   <body>
     <section id="welcome">
       <div class="stack">
@@ -72,5 +83,5 @@
 <script src="./common.js?v=q9"></script>
 <script src="./editor.js?v=q6"></script>
 <script src="./ask.js?v=q6"></script>
-<script src="./chat.js?v=q10"></script>
+<script src="./chat.js?v=fly16"></script>
 </body></html>
