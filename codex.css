@@ -588,3 +588,27 @@ dialog::backdrop { background: #0009; backdrop-filter: blur(3px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Conversation-key access */
+body:not(.is-admin) :is(#newChat, #headerNewChat, #addSessions, .list-heading a, .sidebar-bottom, #routeButton, #routeLabel),
+body.guest #settingsForm :is(.field-heading, .select-field, #sessionHelp) { display: none !important; }
+#manageKeys { width: 100%; margin-top: 16px; }
+#keysDialog { width: min(500px, calc(100vw - 24px)); overscroll-behavior: contain; }
+#keysDialog h3 { margin: 0 0 10px; font-size: 14px; font-weight: 550; color: #ccc; }
+#keysDialog .key-controls, #keyList article { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#keysDialog .key-controls { margin-top: 10px; }
+#keysDialog .key-controls button, #keyList button { flex: none; min-height: 42px; }
+#keysDialog .settings-status:not(:empty) { margin-top: 10px; overflow-wrap: anywhere; }
+#keysDialog .settings-status:empty { display: none; }
+#createKeyForm { margin-top: 20px; padding-top: 18px; border-top: 1px solid #383838; }
+#issuedBox { margin-top: 14px; }
+#issuedBox label { color: #a3debf; }
+#issuedKey { font-family: monospace; }
+#keyList article { margin-top: 13px; padding-top: 13px; border-top: 1px solid #383838; }
+#keyList article div { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+#keyList article span { display: block; margin-top: 4px; font-size: 12px; color: #aaa; }
+@media (max-width: 480px) {
+  #keysDialog { padding: 16px; }
+  #keysDialog .key-controls button { padding: 7px 10px; min-height: 44px; }
+  #keysDialog .key-controls { gap: 8px; }
+}

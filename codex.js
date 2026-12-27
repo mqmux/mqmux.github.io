@@ -1353,7 +1353,7 @@ function rpc(path,verb,b,key,signal){
     }
   } catch (_) {}
 
-  function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) {} }
+  function savePrefs() { if (switchingKey) return; try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) {} }
   function saveKey() { try { localStorage.setItem(TOKEN_KEY, key); } catch (_) {} }
   function toast(message) {
     clearTimeout(toastTimer); $('toast').textContent = message; $('toast').hidden = false;
@@ -1381,7 +1381,11 @@ function rpc(path,verb,b,key,signal){
       const raw = await response.text();
       try { data = raw ? JSON.parse(raw) : null; } catch (_) {}
       if (!response.ok) {
-        const message = response.status === 401 || response.status === 403 ? '访问密钥无效，请检查连接设置。' :
+        if (response.status === 401 && connected && token === key && accessPending !== 'rotate') {
+          changeIdentity('');
+        }
+        const message = response.status === 401 ? '访问密钥无效或已撤销，请检查连接设置。' :
+          response.status === 403 ? '当前密钥无权执行此操作。' :
           typeof data?.error === 'string' ? data.error : typeof data?.message === 'string' ? data.message : '请求失败（' + response.status + '）';
         const error = new Error(message); error.status = response.status; throw error;
       }
@@ -1413,6 +1417,7 @@ function rpc(path,verb,b,key,signal){
     return !!operation && (operation.conversationId ? active?.id === operation.conversationId : !active && draftKey() === operation.originKey && routeValue(selectedRoute()) === routeValue(operation.route));
   }
   function rememberAttachmentDrafts() {
+    if (switchingKey) return;
     try {
       for (const [id, draft] of Object.entries(recalledDrafts)) {
         draft.attachments = (attachmentDrafts.get(id) || []).filter(entry => entry.uploaded).map(entry => entry.uploaded);
@@ -1641,8 +1646,164 @@ function rpc(path,verb,b,key,signal){
     return box;
   }
 
+  // A credential swap discards all conversation state, including in-flight responses.
+  let switchingKey = false, accessPending = '', issuedId = '';
+  function reloadForKey() {
+    switchingKey = true;
+    stopPolling();
+    try {
+      sessionStorage.removeItem(RECALLED_DRAFTS_KEY);
+      sessionStorage.removeItem(ATTACHMENT_DRAFT_FLAG);
+    } catch (_) {}
+    document.body.style.visibility = 'hidden';
+    location.reload();
+  }
+  function changeIdentity(token) {
+    localStorage.removeItem(PREFS_KEY);
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+    reloadForKey();
+  }
+  window.addEventListener('storage', event => {
+    if ((event.key === TOKEN_KEY || event.key === null) && event.newValue !== key) reloadForKey();
+  });
+  async function acceptConnection(data, token) {
+    if (key && token !== key) {
+      if (busy || stagedAction) throw new Error('请等待当前操作完成再切换密钥。');
+      changeIdentity(token);
+      return true;
+    }
+    normalizeState(data); key = token; connected = true; saveKey(); renderConnection(); renderList();
+    if (service.role !== 'guest') return false;
+    $('settingsDialog').close();
+    await openConversation(service.conversation_id);
+    return true;
+  }
+  function keysStatus(message, error = false, id = 'keysStatus') {
+    $(id).textContent = message;
+    $(id).classList.toggle('error', error);
+  }
+  function hideIssuedKey() {
+    issuedId = '';
+    $('issuedBox').hidden = true;
+    $('issuedKey').value = '';
+  }
+  function showKeyList(keys) {
+    const list = $('keyList');
+    list.replaceChildren();
+    for (const item of keys) {
+      const conversation = service.conversations.find(c => c.id === item.conversation_id);
+      const name = text(conversation?.title || item.conversation_id);
+      const row = document.createElement('article'), description = document.createElement('div');
+      description.textContent = item.label || name;
+      const meta = document.createElement('span');
+      const created = timestamp(item.created_at);
+      meta.textContent = [item.label ? name : '', text(item.id).slice(0, 8), Number.isFinite(created) ? new Date(created).toLocaleDateString('zh-CN') : ''].filter(Boolean).join(' · ');
+      description.append(meta);
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'secondary-button'; button.textContent = '撤销';
+      button.dataset.revoke = item.id;
+      button.onclick = () => {
+        if (button.classList.contains('danger-button')) {
+          manageAccess('revoke', {id: item.id});
+          return;
+        }
+        button.className = 'danger-button'; button.textContent = '确认撤销';
+        setTimeout(() => { button.className = 'secondary-button'; button.textContent = '撤销'; }, 4000);
+      };
+      row.append(description, button); list.append(row);
+    }
+  }
+  function lockAccess(action) {
+    accessPending = action;
+    $('rotateKey').disabled = !!action;
+    $('createKey').disabled = !!action || !$('keyConversation').value;
+    $('closeKeys').disabled = !!action && action !== 'list';
+    for (const field of $('keysDialog').querySelectorAll('select, form input:not([readonly]), [data-revoke]')) field.disabled = !!action;
+  }
+  async function manageAccess(action, options = {}) {
+    if (accessPending || !connected || service.role !== 'admin') return;
+    const changing = action === 'rotate', status = changing ? 'rotateStatus' : 'keysStatus';
+    lockAccess(action);
+    keysStatus(action === 'list' ? '正在读取密钥…' : '正在保存…', false, status);
+    try {
+      const data = await api('/access', 'POST', {action, ...options});
+      if (changing) {
+        if (data.ok !== true) throw new Error('未能确认修改结果，请重新连接。');
+        key = options.key; saveKey();
+        $('accessKey').value = key;
+        $('rotateForm').reset();
+        keysStatus('管理员密钥已修改，本机已更新。', false, status);
+        return;
+      }
+      if (!Array.isArray(data.keys)) throw new Error('未能读取密钥列表。');
+      showKeyList(data.keys);
+      if (action === 'create') {
+        if (!data.key) throw new Error('未能获取新密钥。');
+        issuedId = data.keys.find(item => item.conversation_id === options.conversation_id && item.label === options.label)?.id || '';
+        $('keyLabel').value = '';
+        $('issuedKey').value = data.key;
+        $('issuedBox').hidden = false;
+        $('issuedKey').scrollIntoView({block: 'nearest'});
+      }
+      if (action === 'revoke' && (!issuedId || options.id === issuedId)) hideIssuedKey();
+      keysStatus(action === 'revoke' ? '已撤销密钥' : data.keys.length ? '' : '暂无单会话密钥');
+    } catch (error) {
+      keysStatus(safeError(error), true, status);
+    } finally {
+      lockAccess('');
+    }
+  }
+  $('manageKeys').onclick = () => {
+    if (!connected || service.role !== 'admin' || accessPending) return;
+    const select = $('keyConversation');
+    select.replaceChildren();
+    for (const conversation of service.conversations) {
+      const title = text(conversation.title || '新的对话');
+      select.add(new Option(title + ' · ' + text(conversation.id).slice(0, 8), conversation.id));
+    }
+    if (!select.options.length) select.add(new Option('请先连接一个对话', ''));
+    if (active?.id && service.conversations.some(c => c.id === active.id)) select.value = active.id;
+    $('keysDialog').showModal();
+    manageAccess('list');
+  };
+  $('keysDialog').addEventListener('cancel', event => { if ($('closeKeys').disabled) event.preventDefault(); });
+  $('closeKeys').onclick = () => $('keysDialog').close();
+  $('keysDialog').addEventListener('close', () => {
+    hideIssuedKey();
+    $('rotateForm').reset(); $('createKeyForm').reset();
+    $('keyList').replaceChildren();
+    keysStatus(''); keysStatus('', false, 'rotateStatus');
+  });
+  $('rotateForm').onsubmit = event => {
+    event.preventDefault();
+    const value = $('newAdminKey').value;
+    if (!/^[!-~]{12,128}$/.test(value)) return keysStatus('请使用 12–128 位英文字母、数字或符号，不含空格。', true, 'rotateStatus');
+    if (value !== $('confirmAdminKey').value) return keysStatus('两次输入的新密钥不一致。', true, 'rotateStatus');
+    if (value === key) return keysStatus('新密钥与当前密钥相同。', true, 'rotateStatus');
+    if (busy || stagedAction) return keysStatus('请等待当前操作完成再修改密钥。', true, 'rotateStatus');
+    manageAccess('rotate', {key: value});
+  };
+  $('createKeyForm').onsubmit = event => {
+    event.preventDefault();
+    const conversation_id = $('keyConversation').value;
+    if (conversation_id) manageAccess('create', {conversation_id, label: $('keyLabel').value.trim()});
+  };
+  $('copyKey').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('issuedKey').value);
+      keysStatus('密钥已复制');
+    } catch (_) {
+      $('issuedKey').focus(); $('issuedKey').select(); keysStatus('已选中密钥，请手动复制。');
+    }
+  };
+
   function normalizeState(data) {
+    if (!['admin', 'guest'].includes(data.role) || (data.role === 'guest' && !data.conversation_id)) {
+      throw new Error('未获取到会话权限，请刷新重试。');
+    }
     service = {
+      role: data.role, conversation_id: data.conversation_id,
       online: data.online === true,
       worker_name: text(data.worker_name),
       sessions: Array.isArray(data.sessions) ? data.sessions : [],
@@ -1688,6 +1849,7 @@ function rpc(path,verb,b,key,signal){
     }));
   }
   async function refreshQuota() {
+    if (service.role !== 'admin') return;
     if (!connected || !key || quotaState?.pending) return;
     const workerId = text((active || selectedRoute()).worker_id);
     const reading = { token: key, workerId, pending: true };
@@ -1716,7 +1878,11 @@ function rpc(path,verb,b,key,signal){
     return match ? text(match.title || match.thread_id) : route.thread_id ? '已绑定会话 · ' + text(route.thread_id).slice(0, 8) : '';
   }
   function renderConnection() {
-    renderQuota();
+    const isAdmin = connected && service.role === 'admin';
+    document.body.classList.toggle('is-admin', isAdmin);
+    document.body.classList.toggle('guest', service.role === 'guest');
+    $('manageKeys').hidden = !isAdmin;
+    if (isAdmin) renderQuota();
     const dot = $('connectionDot'); dot.className = 'status-dot';
     if (connecting) { dot.classList.add('connecting'); $('connectionText').textContent = '连接中'; }
     else if (!connected) { $('connectionText').textContent = key ? '未连接' : '设置连接'; }
@@ -1761,6 +1927,7 @@ function rpc(path,verb,b,key,signal){
         const dot = document.createElement('span'); dot.className = 'waiting-dot'; button.append(dot);
       }
       button.onclick = () => openConversation(conversation.id);
+      if (service.role === 'guest') { row.append(button); box.append(row); continue; }
       button.onkeydown = event => {
         if (event.key === 'F2') { event.preventDefault(); openRename(conversation.id); }
         else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); showConversationMenu(conversation.id, button); }
@@ -1989,7 +2156,7 @@ function rpc(path,verb,b,key,signal){
     return !!staged && (staged.status !== 'held' || !!pending);
   }
   function updateSend() {
-    const locked = busy || loading || stagedActionHere();
+    const locked = busy || loading || stagedActionHere() || (service.role === 'guest' && !active);
     const slotBlocked = stagedBlocksSend();
     const blocked = locked || slotBlocked;
     const hasMessage = !!$('messageInput').value.trim() || !!currentAttachments().length;
@@ -2020,11 +2187,13 @@ function rpc(path,verb,b,key,signal){
     connecting = true; renderConnection();
     try {
       await refreshState({ token }); key = token.trim(); saveKey();
-      if (restore && prefs.active && service.conversations.some(c => c.id === prefs.active)) await openConversation(prefs.active);
+      if (service.role === 'guest') await openConversation(service.conversation_id);
+      else if (restore && prefs.active && service.conversations.some(c => c.id === prefs.active)) await openConversation(prefs.active);
       else if (restore && !active) resetConversation(false);
     } finally { connecting = false; renderConnection(); }
   }
   function resetConversation(focus = true) {
+    if (service.role === 'guest') return;
     stopPolling(); loadRevision++; active = null; messages = []; pending = null; staged = null; loading = false; busy = !!sendOperation;
     resultAttachmentCount = 0;
     prefs.active = ''; savePrefs(); showConversationError(''); setError('sendError', '');
@@ -2032,6 +2201,7 @@ function rpc(path,verb,b,key,signal){
     if (focus) $('messageInput').focus({ preventScroll: true });
   }
   async function openConversation(id, preserveScroll = false) {
+    if (service.role === 'guest' && id !== service.conversation_id) return;
     if (!connected) { openSettings(); return; }
     stopPolling(); const revision = ++loadRevision;
     saveDraft(); loading = true; pending = null; showConversationError(''); updateSend(); closeSidebar();
@@ -2154,6 +2324,7 @@ function rpc(path,verb,b,key,signal){
     const entries = retrying ? attachmentList(retryAttachments).map(uploadedDraft) : currentAttachments().slice();
     if ((!value.trim() && !entries.length) || busy || loading || stagedActionHere()) return;
     if (hold ? staged : stagedBlocksSend()) return;
+    if (service.role === 'guest' && active?.id !== service.conversation_id) return;
     if (!connected || (!active && !prefs.thread_id)) { openSettings(); return; }
     const operation = { originKey: draftKey(), conversationId: active?.id || '', route: { ...(active || selectedRoute()) }, token: key, entries };
     stopPolling();
@@ -2252,6 +2423,7 @@ function rpc(path,verb,b,key,signal){
     updatePickerSubmit();
   }
   function openSessionPicker() {
+    if (service.role === 'guest') return;
     if (!connected) { openSettings(); return; }
     if ($('sessionsDialog').open) return;
     pickerSelection = new Set(); $('sessionSearch').value = ''; pickerStatus(''); renderSessionChoices();
@@ -2305,8 +2477,8 @@ function rpc(path,verb,b,key,signal){
     if ($('settingsDialog').open) return;
     $('accessKey').value = key;
     fillSessions(service.sessions, prefs.thread_id ? routeValue(selectedRoute()) : '');
-    showSettingsStatus(connected ? service.online ? '连接正常' : '客户端离线，启动后刷新会话。' : '填写密钥后刷新会话列表。');
-    $('settingsDialog').showModal(); (key ? $('sessionSelect') : $('accessKey')).focus();
+    showSettingsStatus(connected ? service.online ? '连接正常' : '客户端离线，启动后刷新会话。' : '输入密钥后保存。');
+    $('settingsDialog').showModal(); (connected && service.role === 'admin' ? $('sessionSelect') : $('accessKey')).focus();
   }
   async function refreshSessions() {
     if (refreshBusy) return;
@@ -2316,7 +2488,7 @@ function rpc(path,verb,b,key,signal){
     const oldSelection = $('sessionSelect').value;
     try {
       const result = await api('/sessions/refresh', 'POST', {}, token);
-      normalizeState(result); key = token; connected = true; saveKey(); renderConnection(); renderList();
+      if (await acceptConnection(result, token)) return;
       fillSessions(service.sessions, oldSelection || (prefs.thread_id ? routeValue(selectedRoute()) : ''));
       showSettingsStatus(service.sessions.length ? '已获取 ' + service.sessions.length + ' 个会话，请选择后保存。' : '尚未获取会话，请确认 Codex 客户端已连接。');
     } catch (error) { showSettingsStatus(safeError(error), true); }
@@ -2327,7 +2499,8 @@ function rpc(path,verb,b,key,signal){
     const token = $('accessKey').value.trim(); if (!token) { showSettingsStatus('请填写访问密钥。', true); return; }
     $('saveSettings').disabled = true; showSettingsStatus('正在连接…');
     try {
-      const data = await api('/state', 'GET', undefined, token); normalizeState(data); key = token; connected = true; saveKey();
+      const data = await api('/state', 'GET', undefined, token);
+      if (await acceptConnection(data, token)) return;
       const selected = $('sessionSelect').value;
       if (!selected) {
         fillSessions(service.sessions, ''); renderConnection(); renderList();
@@ -2484,9 +2657,14 @@ function rpc(path,verb,b,key,signal){
     if (document.hidden) stopPolling();
     else if (active && !sendOperation && !stagedAction) watchConversation(active.id, true);
   });
-  window.addEventListener('pageshow', event => { if (event.persisted && active) watchConversation(active.id, true); });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    try { if ((localStorage.getItem(TOKEN_KEY) || '') !== key) { reloadForKey(); return; } } catch (_) {}
+    if (active) watchConversation(active.id, true);
+  });
   window.addEventListener('pagehide', event => {
-    saveDraft(); stopPolling();
+    if (!switchingKey) saveDraft();
+    stopPolling();
     if (!event.persisted) {
       releaseHistoryBlobs();
       for (const list of attachmentDrafts.values()) for (const entry of list) releaseDraft(entry);

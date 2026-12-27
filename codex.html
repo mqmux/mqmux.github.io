@@ -7,11 +7,11 @@
   <title>对话</title>
   <link rel="icon" type="image/svg+xml" href="https://ozxwicvztlodsyddhcdz.supabase.co/storage/v1/object/public/files/fixed/icons/codex.svg">
   
-  <link rel="stylesheet" href="./codex.css?v=1">
+  <link rel="stylesheet" href="./codex.css?v=access19">
   
   
   
-  <script defer src="./codex.js?v=1"></script>
+  <script defer src="./codex.js?v=access19"></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -96,14 +96,43 @@
     </div>
   </main>
 
+  <dialog id="keysDialog" aria-labelledby="keysTitle">
+    <div class="dialog-heading"><h2 id="keysTitle">密钥管理</h2><button id="closeKeys" type="button" class="icon-button" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
+    <form id="rotateForm" novalidate>
+      <h3>管理员密钥</h3>
+      <input id="newAdminKey" class="field-input" type="password" maxlength="128" autocomplete="new-password" placeholder="新密钥（12–128 位，不含空格）" aria-label="新管理员密钥">
+      <div class="key-controls">
+        <input id="confirmAdminKey" class="field-input" type="password" maxlength="128" autocomplete="new-password" placeholder="再次输入新密钥" aria-label="再次输入新管理员密钥">
+        <button id="rotateKey" class="secondary-button" type="submit">修改密钥</button>
+      </div>
+      <div id="rotateStatus" class="settings-status" role="status"></div>
+    </form>
+    <form id="createKeyForm" novalidate>
+      <h3>单会话密钥</h3>
+      <div class="select-field"><select id="keyConversation" class="field-input" aria-label="绑定的对话"></select><svg class="select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></div>
+      <div class="key-controls">
+        <input id="keyLabel" class="field-input" maxlength="80" autocomplete="off" placeholder="使用人或备注（可选）" aria-label="密钥备注">
+        <button id="createKey" class="primary-button" type="submit">生成密钥</button>
+      </div>
+      <div id="issuedBox" hidden>
+        <label for="issuedKey" class="field-label">密钥只显示一次，请复制保存</label>
+        <div class="key-controls">
+          <input id="issuedKey" class="field-input" readonly spellcheck="false" autocomplete="off">
+          <button id="copyKey" class="secondary-button" type="button">复制</button>
+        </div>
+      </div>
+    </form>
+    <div id="keysStatus" class="settings-status" role="status"></div>
+    <div id="keyList"></div>
+  </dialog>
   <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
     <form id="settingsForm">
       <div class="dialog-heading"><h2 id="settingsTitle">连接设置</h2><button id="closeSettings" type="button" class="icon-button" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
-      <p class="settings-intro">选择接收消息的会话，继续你的对话。</p>
-      <label class="field-label" for="accessKey">访问密钥</label><input id="accessKey" class="field-input" type="password" autocomplete="current-password" placeholder="输入新版网页连接密钥">
+      <label class="field-label" for="accessKey">访问密钥</label><input id="accessKey" class="field-input" type="password" autocomplete="current-password" placeholder="输入访问密钥">
       <div class="field-heading"><label class="field-label" for="sessionSelect">默认会话</label><button id="refreshSessions" class="text-button" type="button"><svg><use href="#i-refresh"/></svg>刷新列表</button></div>
       <div class="select-field"><select id="sessionSelect" class="field-input"><option value="">连接后选择会话</option></select><svg class="select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></div>
       <p id="sessionHelp" class="field-help">新对话沿用所选会话的上下文，已有对话不受影响。</p>
+      <button id="manageKeys" class="secondary-button" type="button" hidden>密钥管理</button>
       <div class="settings-footer"><div id="settingsStatus" class="settings-status" role="status"></div>
       <div class="dialog-actions"><button id="cancelSettings" type="button" class="secondary-button">取消</button><button id="saveSettings" class="primary-button" type="submit">保存</button></div></div>
     </form>
