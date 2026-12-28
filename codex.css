@@ -366,7 +366,7 @@ kbd { font: 10px/1.4 var(--font); color: #777; white-space: nowrap; }
 .staged-content p, .staged-content span { display: block; margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ddd; font-size: 13px; }
 .staged-content span { color: #aaa; font-size: 12px; }
 .staged-actions { display: flex; flex-shrink: 0; gap: 2px; align-self: center; }
-#sendTime, #scheduledText { width: 100%; box-sizing: border-box; color-scheme: dark; color: inherit; background: #202020; border: 1px solid #474747; padding: 10px; border-radius: 8px; font-size: 16px; }
+#scheduledText { width: 100%; box-sizing: border-box; color-scheme: dark; color: inherit; background: #202020; border: 1px solid #474747; padding: 10px; border-radius: 8px; font-size: 16px; }
 #timeError { color: #ff978c; }
 #timeDialog .dialog-actions { flex-wrap: wrap; }
 @media (max-width: 560px) {
@@ -611,4 +611,28 @@ body.guest #settingsForm :is(.field-heading, .select-field, #sessionHelp) { disp
   #keysDialog { padding: 16px; }
   #keysDialog .key-controls button { padding: 7px 10px; min-height: 44px; }
   #keysDialog .key-controls { gap: 8px; }
+}
+
+#timeDialog { width: min(424px, calc(100vw - 20px)); max-height: min(94dvh, 740px); overflow: auto; }
+#timePicker { border: 0; padding: 0; margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.time-date, #sendHours, #sendMinutes { display: grid; gap: 6px; }
+.time-date { grid-template-columns: minmax(0, 1fr) 58px 58px; }
+.time-label { margin: 16px 0 8px; font-size: 13px; color: #aaa; }
+#sendHours { grid-template-columns: repeat(6,minmax(0,1fr)); }
+#sendMinutes { grid-template-columns: repeat(5,minmax(0,1fr)); }
+#timePicker button, #timePicker input {
+  min-width: 0; width: 100%; height: 43px; padding: 0; border: 1px solid transparent;
+  border-radius: 9px; color: #e8e8e8; background: #2b2b2b; font-size: 15px; text-align: center;
+}
+#timePicker input { color-scheme: dark; background: #191919; border-color: #505050; font-size: 16px; }
+#timePicker #sendDate { padding: 0 7px; }
+#timePicker input:focus { border-color: #ccc; }
+@media (hover:hover) { #timePicker button:hover { background: #3b3b3b; } }
+#timePicker button[aria-pressed="true"] { color: #141414; background: #eee; font-weight: 600; }
+#timePicker button { touch-action: manipulation; }
+@media (max-width: 480px), (max-height: 620px) {
+  #timeDialog { padding: 16px; }
+  #timeDialog .dialog-actions { gap: 6px; margin-top: 16px; }
+  #timeDialog .dialog-actions button { padding: 7px 10px; }
+  .time-date, #sendHours, #sendMinutes { gap: 4px; }
 }

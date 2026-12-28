@@ -7,11 +7,11 @@
   <title>对话</title>
   <link rel="icon" type="image/svg+xml" href="https://ozxwicvztlodsyddhcdz.supabase.co/storage/v1/object/public/files/fixed/icons/codex.svg">
   
-  <link rel="stylesheet" href="./codex.css?v=access19">
+  <link rel="stylesheet" href="./codex.css?v=time20">
   
   
   
-  <script defer src="./codex.js?v=access19"></script>
+  <script defer src="./codex.js?v=time20"></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -174,9 +174,21 @@
   <script defer src="/pet/pets/claude.js?v=20261110-launcher1"></script>
   <script defer src="/pet/pets/gemini.js?v=20261110-launcher1"></script>
   <dialog id="timeDialog" class="rename-dialog" aria-labelledby="timeTitle">
-    <form id="timeForm">
+    <form id="timeForm" novalidate>
       <div class="dialog-heading"><h2 id="timeTitle">定时发送</h2></div>
-      <input id="sendTime" type="datetime-local" aria-label="本地发送时间" required>
+      <fieldset id="timePicker">
+        <div class="time-date">
+          <input id="sendDate" type="date" aria-label="发送日期" required>
+          <button type="button" id="timeToday">今天</button>
+          <button type="button" id="timeTomorrow">明天</button>
+        </div>
+        <div class="time-label">小时</div>
+        <div id="sendHours" role="group" aria-label="小时"></div>
+        <div class="time-label">分钟</div>
+        <div id="sendMinutes" role="group" aria-label="分钟">
+          <input id="sendMinute" type="text" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="自定义分钟" required>
+        </div>
+      </fieldset>
       <textarea id="scheduledText" aria-label="消息内容" maxlength="50000" rows="5" hidden></textarea>
       <p id="timeError" role="alert" hidden></p>
       <div class="dialog-actions">

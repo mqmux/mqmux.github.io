@@ -1399,7 +1399,11 @@ function rpc(path,verb,b,key,signal){
         if(data.pending||!data.windows?.length)throw Error('客户端暂未返回额度，请稍后重试。');
       }
       if(path==='/sessions/refresh'&&data.online){
-        await new Promise(done=>setTimeout(done,4200));return api('/state','GET',{},token);
+        for (let i = 0; i < 12 && data.refresh_pending; i++) {
+          await new Promise(done => setTimeout(done, 1000));
+          data = await api('/state', 'GET', {}, token);
+        }
+        if (data.refresh_pending) throw new Error('电脑尚未回传会话列表，请稍后重试。');
       }
       return data || {};
     } finally { clearTimeout(timeout); }
@@ -2435,7 +2439,9 @@ function rpc(path,verb,b,key,signal){
     try {
       await refreshState({ refreshSessions: true });
       const valid = new Set(service.sessions.map(routeValue)); pickerSelection = new Set([...pickerSelection].filter(value => valid.has(value)));
-      renderSessionChoices(); pickerStatus('已同步 ' + service.sessions.length + ' 个会话。');
+      renderSessionChoices(); const online = service.sessions.filter(item => item.online !== false).length;
+      const offline = service.sessions.length - online;
+      pickerStatus('共 ' + service.sessions.length + ' 个会话 · 在线 ' + online + (offline ? ' · 离线 ' + offline : ''));
     } catch (error) { pickerStatus(safeError(error), true); }
     finally { pickerRefreshing = false; $('refreshPickerSessions').disabled = false; updatePickerSubmit(); }
   }
@@ -2552,15 +2558,52 @@ function rpc(path,verb,b,key,signal){
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
   let timeTarget;
+  const twoDigits = n => String(n).padStart(2, '0');
+  function dayChoice(offset) {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return localMinute(date).slice(0, 10);
+  }
+  function updateTimePicker() {
+    const hour = timeTarget.hour, minute = $('sendMinute').value;
+    const valid = /^[0-9]{1,2}$/.test(minute) && Number(minute) < 60;
+    for (const btn of $('sendHours').children) btn.setAttribute('aria-pressed', btn.value === hour);
+    for (const btn of $('sendMinutes').querySelectorAll('button')) btn.setAttribute('aria-pressed', valid && Number(btn.value) === Number(minute));
+    $('timeToday').setAttribute('aria-pressed', $('sendDate').value === dayChoice(0));
+    $('timeTomorrow').setAttribute('aria-pressed', $('sendDate').value === dayChoice(1));
+    $('timeForm').querySelector('[type=submit]').textContent = timeTarget.edit || !valid ? '确定' : '确定 ' + hour + ':' + twoDigits(minute);
+    $('timeError').hidden = true;
+  }
+  function addTimeChoice(parent, number) {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.value = btn.textContent = twoDigits(number);
+    btn.onclick = () => {
+      if (parent === 'sendHours') timeTarget.hour = btn.value;
+      else $('sendMinute').value = btn.value;
+      updateTimePicker();
+    };
+    $(parent).append(btn);
+  }
+  for (let h = 0; h < 24; h++) addTimeChoice('sendHours', h);
+  for (const m of [0, 15, 30, 45]) addTimeChoice('sendMinutes', m);
+  $('sendMinute').onfocus = event => event.target.select();
+  $('sendMinute').oninput = updateTimePicker;
+  $('sendDate').onchange = updateTimePicker;
+  $('timeToday').onclick = () => { $('sendDate').value = dayChoice(0); updateTimePicker(); };
+  $('timeTomorrow').onclick = () => { $('sendDate').value = dayChoice(1); updateTimePicker(); };
+
   function openTime(edit) {
     timeTarget = {cid: active.id, item: staged, edit};
     $('timeTitle').textContent = edit ? '编辑定时消息' : '定时发送';
     $('scheduledText').hidden = !edit;
     $('scheduledText').value = staged.text;
-    $('sendTime').hidden = edit;
-    $('sendTime').disabled = edit;
-    $('sendTime').min = localMinute(new Date(Date.now() + 60000));
-    $('sendTime').value = staged.scheduled_at ? localMinute(new Date(staged.scheduled_at * 1000)) : '';
+    $('timePicker').hidden = $('timePicker').disabled = edit;
+    const stamp = localMinute(new Date(staged.scheduled_at ? staged.scheduled_at * 1000 : Date.now() + 300000));
+    $('sendDate').min = dayChoice(0);
+    $('sendDate').value = stamp.slice(0, 10);
+    timeTarget.hour = stamp.slice(11, 13);
+    $('sendMinute').value = stamp.slice(14, 16);
+    updateTimePicker();
     $('clearTime').hidden = edit || !staged.scheduled_at;
     $('timeError').hidden = true;
     $('timeDialog').showModal();
@@ -2570,7 +2613,21 @@ function rpc(path,verb,b,key,signal){
     if (stagedAction) return;
     const data = {previous: item.scheduled_at};
     if (edit) data.text = $('scheduledText').value;
-    else data.scheduled_at = clear ? null : new Date($('sendTime').value).getTime() / 1000;
+    else if (clear) data.scheduled_at = null;
+    else {
+      const minute = $('sendMinute').value;
+      const local = $('sendDate').value + 'T' + timeTarget.hour + ':' + twoDigits(minute);
+      const date = new Date(local);
+      let error = '';
+      if (!/^[0-9]{1,2}$/.test(minute) || Number(minute) > 59) error = '分钟请输入 00 到 59。';
+      else if (!Number.isFinite(date.getTime()) || localMinute(date) !== local) error = '请选择有效日期和时间。';
+      else if (date.getTime() <= Date.now()) error = '时间已过，请选明天或更晚的时间。';
+      if (error) {
+        $('timeError').textContent = error; $('timeError').hidden = false;
+        return;
+      }
+      data.scheduled_at = date.getTime() / 1000;
+    }
     stagedAction = {cid};
     updateSend();
     try {
