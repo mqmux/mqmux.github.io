@@ -1003,7 +1003,10 @@
       function aiCenter(pack) {
         if (pack.bot_profile) LightBot.apply(pack.bot_profile);
         const g = pack.settings,
-          config = pack.configs;
+          config = pack.configs,
+          aiRooms = data.rooms.filter((r) => !r.self && config[r.id]).sort(
+            (a, b) => Number(b.kind === "hall") - Number(a.kind === "hall"),
+          );
         const modes = {
           mention: "@ 或引用",
           keyword: "关键词",
@@ -1170,7 +1173,7 @@
             "　·　每人每分钟 " +
             g.rpm +
             " 次　·　已启用 " +
-            Object.values(config).filter((x) => x.enabled).length +
+            aiRooms.filter((r) => config[r.id].enabled).length +
             " 个会话",
         );
         const templates = {"assistant": ["基础人设", "你是" + LightBot.name + "，轻聊中的 AI 助手。用用户的语言回答。"], "planning": ["工具选择", "天气优先用 weather，新闻和实时信息用 search。历史只用于补全地点、时间和指代，不继承之前的任务。用户追问漏掉的内容时只补充所问的内容。"], "result": ["工具结果整理", "根据以下工具结果回答，核对日期，资料不足时说明。不要假装执行其他动作。"], "weatherStyle": ["天气解读", "明确城市、目标日期、天气、温度和降水概率。区分预报与当前实况，按需给出出行建议。"], "paint": ["绘图提示词生成", "结合资料写一段适合绘画模型的具体画面提示词，限200字，不含私密信息。"], "paintStyle": ["绘图风格补充", ""], "photo": ["图片识别", "结合用户问题分析图片，只描述可见信息，不确定的地方请说明。"], "document": ["文件阅读", "以文件原文为依据，标明信息缺失，不推测未读取的部分。"], "translateStyle": ["备用翻译", "只返回译文，保留原文格式和专有名词。"], "refine": ["搜索词提炼", "结合上一步结果提取下一步公开检索关键词。"], "next": ["后续工具判断", "只在最新消息明确需要且任务尚未完成时追加工具。"], "participate": ["智能参与", "判断最新消息是否是需要助手参与的提问或请求。"], "memoryStyle": ["记忆摘要", "合并为不超过400字的事实摘要，保留关键结论和待办。"], "helpText": ["帮助回复", "可以直接问天气、搜索新闻、翻译、绘图、识图或读文件。也可以使用 /天气 深圳、/搜索 主题、/画图 描述。说“十分钟后提醒我喝水”可创建提醒，提醒在当前会话公开发送。"]};
@@ -1231,11 +1234,8 @@
         const list = div(directory, "", "ai-list");
         function render() {
           list.replaceChildren();
-          for (const room of [...data.rooms].sort(
-            (a, b) => Number(b.kind === "hall") - Number(a.kind === "hall"),
-          )) {
+          for (const room of aiRooms) {
             const c = config[room.id];
-            if (!c) continue;
             if (
               filter.value &&
               ![room.kind, c.enabled ? "on" : "off"].includes(filter.value)
@@ -1695,7 +1695,7 @@
               ]
             : [
                 x.title,
-                { dm: "私聊", group: "群聊", hall: "大厅" }[x.kind],
+                x.self ? "文件传输助手" : { dm: "私聊", group: "群聊", hall: "大厅" }[x.kind],
                 x.members,
                 x.n,
                 x.speakers,
@@ -1786,6 +1786,7 @@
 
       const botId = "00000000-0000-4000-8000-00000000b07a";
       async function botPanel(r) {
+        if (r.self) return;
         const admin = true;
         const request = (opts) =>
           admin
@@ -2014,7 +2015,7 @@
           room = x.id,
           g = x.kind === "group",
           v = revision;
-        btn(p, LightBot.name + " · AI 助手设置", () => botPanel(x), "on");
+        if (!x.self) btn(p, LightBot.name + " · AI 助手设置", () => botPanel(x), "on");
         small(
           p,
           "创建 " +

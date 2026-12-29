@@ -89,10 +89,28 @@ Light.ask=ctx=>{
  async function share(x){
   const p=pop("分享轻问");
   btn(p,"复制分享链接",async()=>{await navigator.clipboard.writeText(link(x));toast("链接已复制")},"solid");
-  if(user())for(const r of rooms())btn(p,"发送到 "+title(r),async()=>{
-    const d=pop("确认分享给 "+title(r));div(d,"",heading(x));
-    btn(d,"发送",async()=>{await get(api.rpc("ch_send",{r:r.id,msg:"[轻问 #"+x.id+"] "+heading(x)+"\n"+link(x),token:crypto.randomUUID()}));close();toast("已发送")},"solid")
-  })
+  const me=user();
+  if(!me)return;
+  const self=rooms().find(r=>r.kind==="dm"&&r.pair==="self:"+me.id);
+  function target(name,roomId,personal=false){
+    btn(p,"发送到 "+name,()=>{
+      const d=pop("确认分享给 "+name),token=crypto.randomUUID();
+      div(d,"",heading(x));
+      const send=btn(d,"发送",async()=>{
+        if(send.disabled)return;
+        send.disabled=true;
+        try{
+          const id=roomId||await rpc("self");
+          await get(api.rpc("ch_send",{r:id,msg:"[轻问 #"+x.id+"] "+heading(x)+"\n"+link(x),token}));
+          if(d.isConnected&&d.closest("dialog")?.open)close();
+          toast("已发送");
+          if(personal)ctx.sync().catch(()=>{});
+        }finally{send.disabled=false}
+      },"solid")
+    })
+  }
+  if(!me.is_anonymous)target("文件传输助手",self?.id,true);
+  for(const r of rooms())if(r!==self)target(title(r),r.id)
  }
  function image(src){
    const d=pop("图片",true),im=el(d,"img");im.src=src;im.style.cssText="width:100%;height:75dvh;object-fit:contain;touch-action:none";let z=1;

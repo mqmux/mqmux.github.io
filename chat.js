@@ -9,6 +9,7 @@
   const api=Light.api;
   const icons = {gear:"M9 3l.6-1h4.8l.6 2 2 .9 2-.7 2.4 4.1-1.6 1.5v4.4l1.6 1.5-2.4 4.1-2-.7-2 .9-.6 2H9.6L9 20l-2-.9-2 .7-2.4-4.1 1.6-1.5V9.8L2.6 8.3 5 4.2l2 .7 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",edit:"M4 16L16 4l4 4L8 20H4zM13 7l4 4",undo:"M9 4L3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3",bell:"M4 17h16l-2-4V9a6 6 0 00-12 0v4zM10 20h4",
     download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+    transfer: "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7ZM7 14h10m-3-3 3 3-3 3",
     cross: "M5 5l14 14M19 5L5 19",
     plus: "M5 12h14M12 5v14",
     minus: "M5 12h14",
@@ -258,8 +259,10 @@
   function roomMenu(r){
     const p=pop(title(r)),m=mine(r.id);
     btn(p,m.pinned?"取消置顶":"置顶会话",()=>roomAction(r,"pin"),"sub","pin");
-    btn(p,m.quiet?"恢复未读提醒":"消息免打扰",()=>roomAction(r,"quiet"),"sub");
-    btn(p,"标记已读",()=>roomAction(r,"read"),"sub");
+    if(!isTransfer(r)){
+      btn(p,m.quiet?"恢复未读提醒":"消息免打扰",()=>roomAction(r,"quiet"),"sub");
+      btn(p,"标记已读",()=>roomAction(r,"read"),"sub");
+    }
     btn(p,"会话设置",()=>settings(r),"sub");
     btn(p,completed(r.id)?"恢复到消息":"移至已完成",()=>roomAction(r,completed(r.id)?"restore":"complete"),"solid");
   }
@@ -279,6 +282,28 @@
   }
 
   const botId = "00000000-0000-4000-8000-00000000b07a";
+  const transferName = "文件传输助手";
+  const isTransfer = r => r?.kind === "dm" && !!me && r.pair === "self:" + me.id;
+  let creatingTransfer;
+  function transferRoom() {
+    if (!me || me.is_anonymous) throw Error("请先登录正式账号");
+    const saved = rooms.find(isTransfer);
+    if (saved) return saved.id;
+    if (!creatingTransfer) creatingTransfer = rpc("self").finally(()=>{creatingTransfer=null});
+    return creatingTransfer;
+  }
+  function transferFace(parent) {
+    const face=el(parent,"span","av transferFace");
+    face.innerHTML=icon("transfer");
+    return face;
+  }
+  function transferEntry(parent, cls) {
+    const a=btn(parent,"",()=>enter(transferRoom()),cls);
+    transferFace(a);
+    const info=el(a,"span","grow");
+    el(info,"b","",transferName);
+    el(info,"small","preview cut","给自己发送消息和文件");
+  }
   // Update only dedicated labels. A live rename must leave message bodies and form fields alone.
   const botLabels = new WeakMap();
   function botText(node, label) {
@@ -296,7 +321,7 @@
     group = (id) => members.filter(m=>m.room===id && (id!==hall || m.person!==me.id || personal.speaker)),
     mine = id=>members.find(m=>m.room===id&&m.person===me.id),
     other = (id) => group(id).find((m) => m.person !== me.id)?.person,
-    title = (r) => (r.kind === "dm" ? nick(other(r.id)) : r.title);
+    title = (r) => isTransfer(r) ? transferName : r.kind === "dm" ? nick(other(r.id)) : r.title;
   function roomTitle(node, r) {
     if (r.kind === "dm" && other(r.id) === botId) botText(node, name => name);
     else node.textContent = title(r);
@@ -349,6 +374,7 @@
     return a;
   }
   function avatar(p, r) {
+    if(isTransfer(r))return transferFace(p);
     return r.kind === "dm" ? av(p, other(r.id)) : av(p, r.id, r.title, r.kind);
   }
   function toggle() {
@@ -461,7 +487,7 @@
     applied = v;
     const becameVisible=!personal.speaker&&prefs.speaker;
     personal=prefs;
-    rooms = rs;
+    rooms = rs.filter(r=>!r.pair?.startsWith("self:") || (!me.is_anonymous && isTransfer(r)));
     for(const key of Object.keys(localStorage)){
       if(key.startsWith(store("draft"))&&!rs.some(r=>store("draft"+r.id)===key))localStorage.removeItem(key)
     }
@@ -487,6 +513,8 @@
     )
       nav();
     feed = Object.fromEntries(fs.map((x) => [x.rid, x]));
+    const transfer=rooms.find(isTransfer);
+    if(transfer && feed[transfer.id])feed[transfer.id].unread=0;
     roomPages.guard();
     if(becameVisible&&room===hall&&channel) {
       const old=channel;
@@ -633,7 +661,7 @@ function nav() {
           "grow cut",
           saved
             ? "[草稿] " + saved
-            : (m.quiet ? "静音 · " : "") + (f.preview || "开始聊天"),
+            : (m.quiet ? "静音 · " : "") + (f.preview || (isTransfer(r)?"给自己发送消息和文件":"开始聊天")),
         );
         if (saved) l.firstElementChild.classList.add("draftFlag");
         if (f.unread)
@@ -643,6 +671,7 @@ function nav() {
     } else if (tab === "联系人") {
       btn(tabs,"＋ 添加联系人",addByHandle,"on");
       btn(tabs,blockList?"返回联系人":"黑名单",()=>{blockList=!blockList;sidebar()});
+      if(!me.is_anonymous&&!blockList&&(transferName+" 给自己发消息").includes(q))transferEntry(p,"item");
       const ids=blockList?personal.blocked:personal.contacts;
       for (const x of Object.values(people).filter(x=>ids.includes(x.id)).sort((a,b)=>a.nick.localeCompare(b.nick,"zh-CN")).filter(
         (x) =>
@@ -680,8 +709,9 @@ function nav() {
     if (!r) return;
     const p = $("roomHead");
     p.replaceChildren();
-    const face=avatar(p,r);
-    if(r.kind==="dm"){
+    const face=avatar(p,r), transfer=isTransfer(r);
+    $("users").hidden=aiBtn.hidden=mentionButton.hidden=transfer;
+    if(r.kind==="dm"&&!transfer){
       const peer=other(r.id);
       face.setAttribute("role","button");
       face.setAttribute("aria-label","查看个人主页");
@@ -699,7 +729,7 @@ function nav() {
       "muted cut",
       !ready
         ? "正在连接实时服务…"
-        : r.kind === "dm"
+        : transfer ? "发送给自己 · 多设备同步" : r.kind === "dm"
           ? other(room)===botId?LightBot.bio || "AI 助手":online.has(other(room))
             ? "在线"
             : "私聊"
@@ -709,16 +739,18 @@ function nav() {
             " 人正在查看" +
             (r.expires ? " · " + date(r.expires) + " 解散" : ""),
     );
-    draft.placeholder=room===hall&&!personal.speaker?"首次发言后，大厅成员可看到你的名片":"输入消息，或粘贴图片和文件";
+    draft.placeholder=transfer?"给自己发消息，或粘贴图片和文件":room===hall&&!personal.speaker?"首次发言后，大厅成员可看到你的名片":"输入消息，或粘贴图片和文件";
     $("notice").hidden = !r.announcement;
     $("notice").textContent = "群公告　" + r.announcement;
   }
   let aiState=null,progressTimer,progressAt=0;
  function refreshProgress(){
    const id=room;
+   if(isTransfer(current()))return;
    if(id)table("ai_status").select().eq("room",id).maybeSingle().then(({data})=>{if(room===id&&data)showProgress(data)});
  }
  function showProgress(v){
+ if(v&&isTransfer(current()))return;
  const stamp=Date.parse(v?.updated)||0;
  if(v && stamp<progressAt)return;
  progressAt=stamp;
@@ -729,6 +761,7 @@ function nav() {
  if(!node.hidden) progressTimer=setTimeout(()=>node.hidden=true,120000)
  }
  async function botState(id){
+ if(isTransfer(current()))return;
  const res=await api.rpc("ch_ai_config",{r:id});
  if(room!==id||res.error)return;
  aiState=res.data;if(!mentionBox.hidden)updateMention();
@@ -757,7 +790,7 @@ function nav() {
     hideMention();railOpen(false);if (enter) app.classList.add("inside");
     app.classList.remove("noRoom");
     if (completed(id))mode="已完成";
-    if (room === id&&channel) {
+    if (room === id && (channel || isTransfer(current()))) {
       sidebar();
       return target ? locate(target) : latest();
     }
@@ -768,7 +801,7 @@ function nav() {
         pendingDrafts.set(room, { file, reply, schedule, ttl });
       else pendingDrafts.delete(room);
     }
-    if (channel) api.removeChannel(channel);
+    if (channel) {api.removeChannel(channel);channel=null}
     room = id;
     showProgress(null);refreshProgress();
  aiState=null;botState(id).catch(()=>{});
@@ -794,7 +827,8 @@ function nav() {
     sidebar();
     watchCards.disconnect();
     stream.replaceChildren();
-    subscribeRoom(id);
+    // The global post subscription handles device sync. Personal rooms don't broadcast presence.
+    if(!isTransfer(current()))subscribeRoom(id);
     return target ? locate(target) : historyLoad(true);
   }
   function subscribeRoom(id){
@@ -832,6 +866,7 @@ function nav() {
   }
   let marking = {};
   function seen() {
+    if(isTransfer(current()))return;
     let m = mine(room),
       num = posts.at(-1)?.id;
     if (
@@ -1312,8 +1347,14 @@ function nav() {
       );
     if (!posts.length) {
       const d = div(stream, "empty");
-      d.innerHTML = icon("chat");
-      div(d, "", "还没有消息，打个招呼吧");
+      if(isTransfer(current())){
+        d.innerHTML=icon("transfer");
+        div(d,"","在这里保存文字、图片和文件");
+        btn(d,"选择文件",()=>clip.click(),"sub transferPick");
+      }else{
+        d.innerHTML = icon("chat");
+        div(d, "", "还没有消息，打个招呼吧");
+      }
     }
     let last = 0,
       previous;
@@ -1427,7 +1468,7 @@ function nav() {
           ).title = who.map(nick).join("、");
         }
       }
-      if (self && x === posts.at(-1)) {
+      if (self && x === posts.at(-1) && !isTransfer(current())) {
         const read = group(room).filter(
           (m) => m.person !== me.id && m.seen >= x.id,
         );
@@ -1494,6 +1535,18 @@ function nav() {
     refresh(true);
   }
   let dismissActions;
+  async function saveTransferFile(x) {
+    await refreshLimit(true);
+    if (x.bytes > uploadLimit) return sizeWarning();
+    toast("正在转存文件…");
+    const blob=await get(api.storage.from("ch-files").download(x.attachment));
+    if (!blob.size || blob.size > uploadLimit) return sizeWarning();
+    const id=await transferRoom();
+    const fileinfo=await uploadAttachment(id,blob,x.filename||"附件");
+    await get(api.rpc("ch_send",{r:id,msg:x.body||"",fileinfo,token:crypto.randomUUID()}));
+    toast("已转存到"+transferName);
+    refresh(true);
+  }
   function actions(x, anchor, reactionsOnly=false) {
     dismissActions?.();
     const p = div(document.body,"messageFlyout"),
@@ -1528,27 +1581,21 @@ function nav() {
       starred().some((t) => t.id === x.id) ? "取消收藏" : "收藏到此设备",
       () => star(x),
     );
+    if (x.attachment && !me.is_anonymous && !isTransfer(current()))
+      btn(d,"转存到文件传输助手",()=>ask("转存到"+transferName,x.filename,()=>saveTransferFile(x),"转存"));
     if (x.body)
       btn(d, "转发文字", () => {
         const menu = pop("选择会话");
-        for (const r of rooms)
-          btn(
-            menu,
-            title(r),
-            () =>
-              ask("转发到 " + title(r), x.body.slice(0, 100), async () => {
-                await get(
-                  api.rpc("ch_send", {
-                    r: r.id,
-                    msg: x.body,
-                    token: crypto.randomUUID(),
-                  }),
-                );
-                toast("已转发");
-                refresh(true);
-              }),
-            "sub",
-          );
+        function destination(name,id){
+          btn(menu,name,()=>ask("转发到 "+name,x.body.slice(0,100),async()=>{
+            const r=id || await transferRoom();
+            await get(api.rpc("ch_send",{r,msg:x.body,token:crypto.randomUUID()}));
+            toast("已转发");
+            refresh(true);
+          }),"sub",id?"":"transfer");
+        }
+        if(!me.is_anonymous)destination(transferName);
+        for(const r of rooms)if(!isTransfer(r))destination(title(r),r.id);
       });
     if (x.sender === me.id)
       btn(d, "编辑", () =>
@@ -1581,7 +1628,7 @@ function nav() {
         "danger",
       );
   
-    const glyphs={"引用回复":"reply","复制":"copy","收藏到此设备":"star","取消收藏":"star","转发文字":"send","整理为轻问草稿":"clip","编辑":"edit","撤回":"undo"};
+    const glyphs={"引用回复":"reply","复制":"copy","收藏到此设备":"star","取消收藏":"star","转发文字":"send","转存到文件传输助手":"transfer","整理为轻问草稿":"clip","编辑":"edit","撤回":"undo"};
     for(const b of d.children)b.insertAdjacentHTML("afterbegin",icon(glyphs[b.textContent]));
     if(reactionsOnly)d.remove();
     p.setAttribute("aria-label",reactionsOnly?"表情回应":"消息操作");
@@ -1708,7 +1755,7 @@ function highlightMention(i){
  else if(item.offsetTop+item.offsetHeight>mentionBox.scrollTop+mentionBox.clientHeight)mentionBox.scrollTop=item.offsetTop+item.offsetHeight-mentionBox.clientHeight
 }
 function updateMention(){
- if(composing||!room||draft.selectionStart!==draft.selectionEnd||document.activeElement!==draft)return hideMention();
+ if(composing||!room||isTransfer(current())||draft.selectionStart!==draft.selectionEnd||document.activeElement!==draft)return hideMention();
  const left=draft.value.slice(0,draft.selectionStart),match=left.match(/[@＠]([^\s@＠]{0,30})$/u);
  if(!match||/[A-Za-z0-9._%+-]$/.test(left.slice(0,match.index)))return hideMention();
  const term=match[1].toLowerCase();
@@ -1782,13 +1829,20 @@ let typingAt = 0;
     attach(e.target.files[0]);
     e.target.value = "";
   };
+  async function uploadAttachment(id,blob,name) {
+    const path=id+"/"+me.id+"/"+crypto.randomUUID();
+    await get(api.storage.from("ch-files").upload(path,blob,{
+      contentType:blob.type||"application/octet-stream"
+    }));
+    return {path,name:name.slice(-255)};
+  }
   async function send() {
     const msg = draft.value;
     if (checkingFile) return toast("正在检查附件大小，请稍后发送");
     if (busy || recording || (!msg.trim() && !file)) return;
     if (schedule && Date.parse(schedule) <= Date.now())
       return toast("定时时间已过，请重新设置");
-    if (current()?.kind==="dm"&&blocked(other(room)))return toast("请先解除拉黑");
+    if (current()?.kind==="dm"&&!isTransfer(current())&&blocked(other(room)))return toast("请先解除拉黑");
     if (mine(room)?.muted) return toast("你已被禁言");
     busy = true;
     draft.disabled = $("send").disabled = true;
@@ -1800,13 +1854,7 @@ let typingAt = 0;
         await refreshLimit(true);
         if (file !== selected || room !== targetRoom) return;
         if (!file.size || file.size > uploadLimit) return sizeWarning();
-        const path = room + "/" + me.id + "/" + crypto.randomUUID();
-        await get(
-          api.storage.from("ch-files").upload(path, file, {
-            contentType: file.type || "application/octet-stream",
-          }),
-        );
-        fileinfo = { path, name: file.name.slice(-255) };
+        fileinfo=await uploadAttachment(targetRoom,selected,selected.name);
       }
       await get(
         api.rpc("ch_send", {
@@ -2265,6 +2313,7 @@ let typingAt = 0;
     p.focus({preventScroll:true});
   }
   function showMembers(r = current(), mention = false, page = null) {
+    if(isTransfer(r))return;
     if(!mention&&!page)return roomPages.open("members",r);
     const p = page || pop("提及成员");
     if(page)el(p,"h2","rpSubhead","成员 · "+group(r.id).length);
@@ -2330,6 +2379,7 @@ let typingAt = 0;
   function due(r){roomPages.open("scheduled",r)}
 
 async function botPanel(r,page){
+ if(isTransfer(r))return;
  if(!page)return roomPages.open("assistant",r);
  const admin=false;
  const request=opts=>admin?call("assistant",{room:r.id,opts}):get(api.rpc("ch_ai_config",{r:r.id,opts}));
@@ -2402,6 +2452,7 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   }
   function newChat() {
     const p = pop("发起聊天");
+    if(!me.is_anonymous)transferEntry(p,"sub transferCard");
     botIdentity(btn(p,"",botChat,"sub botCard"),name=>"和"+name+"聊天 · AI");
     btn(
       p,
@@ -2471,7 +2522,7 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   $("users").onclick = () => showMembers();
   $("back").onclick = () => app.classList.remove("inside");
   const roomPages=Light.roomPages({
-    el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,roomTitle,botText,botId,
+    el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,roomTitle,botText,botId,isTransfer,
     user:()=>me,rooms:()=>rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
     showMembers,botPanel,go:jump,seen,
     resumeRoom:async id=>{
@@ -2530,8 +2581,8 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
         insert(emoji);
       });
   });
-  btn(tools, "@", () => showMembers(current(), true), "mini").title =
-    "提及成员";
+  const mentionButton=btn(tools,"@",()=>showMembers(current(),true),"mini");
+  mentionButton.title="提及成员";
   const clip = tool(tools, "clip", "图片或文件 · 单个最大 5 MB", () => {
     refreshLimit();
     $("file").click();
@@ -2586,7 +2637,7 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   div(tools, "grow");
   tool(tools, "timer", "限时消息", () => {
     const d = pop("发送后自动消失");
-    div(d, "hint", "仅限制聊天中的可见时间，无法阻止接收方保存副本。");
+    div(d, "hint", isTransfer(current())?"到时这条消息会从会话中消失。":"仅限制聊天中的可见时间，无法阻止接收方保存副本。");
     for (const [n, t] of [
       [60, "1 分钟"],
       [3600, "1 小时"],
@@ -2678,7 +2729,7 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   $("query").addEventListener("keydown",e=>{
     if(e.key==="Enter"&&!e.isComposing&&e.target.value.trim())location.hash="search/"+encodeURIComponent(e.target.value.trim())
   });
-  Light.ask({renderPortrait,av,portrait,copyHandle,editProfile,contactActions,blocked,icon,botId,seen,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
+  Light.ask({renderPortrait,av,portrait,copyHandle,editProfile,contactActions,blocked,icon,botId,seen,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,sync,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
   LightBot.load().catch(()=>{});
   setInterval(()=>{if(!document.hidden&&current()?.expires&&current().kind!=="dm"&&room)header()},60000);
   api.auth.onAuthStateChange((event, s) => {

@@ -13,6 +13,12 @@
     <link rel="stylesheet" href="./compose.css?v=home2">
     <link rel="stylesheet" href="./room-pages.css?v=home1">
   <style>
+.av.transferFace{background:linear-gradient(145deg,#22b995,#108777);border-radius:30%}
+.transferFace svg{width:61%;height:61%}
+.transferCard{justify-content:flex-start;text-align:left;gap:12px}
+.transferFace + .grow small.preview{display:block;margin-top:4px}
+.transferPick{margin-top:16px;color:var(--blue)}
+@media(max-width:760px){#roomHead .transferFace{display:inline-grid;width:31px;height:31px}}
 .botCard{justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere;gap:12px}
 .botCard small,.rpInfo small{display:block;margin-top:4px;white-space:pre-wrap}
 .rpMenu a span.cut{max-width:calc(100% - 31px)}
@@ -94,7 +100,7 @@
 <script src="./editor.js?v=bot1"></script>
 <script src="./profile.js?v=home2"></script>
 <script src="./compose.js?v=home2"></script>
-<script src="./room-pages.js?v=bot1"></script>
-<script src="./ask.js?v=bot1"></script>
-<script src="./chat.js?v=bot1"></script>
+<script src="./room-pages.js?v=transfer1"></script>
+<script src="./ask.js?v=transfer1"></script>
+<script src="./chat.js?v=transfer1"></script>
 </body></html>

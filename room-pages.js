@@ -1,13 +1,14 @@
 // In-room tools have their own navigation. Short confirmations still use the chat dialog.
 Light.roomPages = ctx => {
   const {el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,
-    roomTitle,botText,botId,user,rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
+    roomTitle,botText,botId,isTransfer,user,rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
     showMembers,botPanel,leaveRoom,go,seen} = ctx;
   const pages = {
     settings:["会话设置","gear"], search:["查找记录","search"], members:["会话成员","users"],
     scheduled:["定时发送","clock"], alarms:["我的提醒","bell"], assistant:[name=>name.endsWith("助手")?name:name+"助手","face"]
   };
   const root=el(document.body,"section","roomPage");
+  const allowed=(key,r)=>!isTransfer(r)||["settings","search","scheduled"].includes(key);
   root.hidden=true;
   root.setAttribute("aria-label","会话管理");
   let active, timer;
@@ -73,7 +74,7 @@ Light.roomPages = ctx => {
       if(from===location.hash)chat();
     },"rpBack","back");
     const r=rooms().find(x=>x.id===id);
-    if(!Object.hasOwn(pages,key)||!r||!mine(id)){
+    if(!Object.hasOwn(pages,key)||!r||!mine(id)||!allowed(key,r)){
       document.title="会话不可用 · 轻聊";
       empty(root,"chat","无法打开此会话","请确认会话仍然存在，并且你有访问权限。");
       return;
@@ -87,6 +88,7 @@ Light.roomPages = ctx => {
     menu.setAttribute("aria-label","会话工具");
     let selected;
     for(const [k,[label,glyph]] of Object.entries(pages)){
+      if(!allowed(k,r))continue;
       const a=el(menu,"a");
       if(k==="assistant")botText(el(a,"span","cut"),label);
       else a.textContent=label;
@@ -150,13 +152,13 @@ Light.roomPages = ctx => {
     avatar(head,r);
     const name=div(head,"grow");
     roomTitle(el(name,"h2"),r);
-    div(name,"hint",r.kind==="dm"?"私聊":r.kind==="hall"?"公共大厅":group(id).length+" 位群成员"+(r.expires?" · "+date(r.expires)+" 解散":""));
+    div(name,"hint",isTransfer(r)?"发送给自己 · 多设备同步":r.kind==="dm"?"私聊":r.kind==="hall"?"公共大厅":group(id).length+" 位群成员"+(r.expires?" · "+date(r.expires)+" 解散":""));
     if(r.announcement)div(info,"rpAnnouncement",r.announcement);
-    line(info,"users","查看成员",()=>open("members",r),String(group(id).length));
+    if(!isTransfer(r))line(info,"users","查看成员",()=>open("members",r),String(group(id).length));
     line(info,"search","查找聊天记录",()=>open("search",r));
     const prefs=section(p,"消息偏好");
     line(prefs,"pin","置顶会话",()=>toggle("pin"),!!m.pinned);
-    line(prefs,"bell","消息免打扰",()=>toggle("quiet"),!!m.quiet);
+    if(!isTransfer(r))line(prefs,"bell","消息免打扰",()=>toggle("quiet"),!!m.quiet);
     line(prefs,"undo",completed(id)?"恢复到消息":"移至已完成",()=>toggle(completed(id)?"restore":"complete"),"",completed(id)?"已收纳到已完成列表。":"移入后，收到新消息也不会自动恢复。");
     if(r.kind!=="group")return;
     const owner=r.owner_id===user().id;
