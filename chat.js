@@ -7,7 +7,7 @@
     stream = $("stream"),
     draft = $("draft");
   const api=Light.api;
-  const icons = {edit:"M4 16L16 4l4 4L8 20H4zM13 7l4 4",undo:"M9 4L3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3",bell:"M4 17h16l-2-4V9a6 6 0 00-12 0v4zM10 20h4",
+  const icons = {gear:"M9 3l.6-1h4.8l.6 2 2 .9 2-.7 2.4 4.1-1.6 1.5v4.4l1.6 1.5-2.4 4.1-2-.7-2 .9-.6 2H9.6L9 20l-2-.9-2 .7-2.4-4.1 1.6-1.5V9.8L2.6 8.3 5 4.2l2 .7 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",edit:"M4 16L16 4l4 4L8 20H4zM13 7l4 4",undo:"M9 4L3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3",bell:"M4 17h16l-2-4V9a6 6 0 00-12 0v4zM10 20h4",
     download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
     cross: "M5 5l14 14M19 5L5 19",
     plus: "M5 12h14M12 5v14",
@@ -367,6 +367,8 @@
     if(initial)await openRoom(initial,invited);
     else {room=hall;app.classList.add("noRoom");sidebar()}
     Light.listen();
+    Light.resume?.();
+    roomPages.route();
     live = api.channel("updates:" + me.id);
     for (const name of ["posts", "members", "people", "rooms", "personal"])
       live.on(
@@ -456,6 +458,7 @@
     )
       nav();
     feed = Object.fromEntries(fs.map((x) => [x.rid, x]));
+    roomPages.guard();
     if(becameVisible&&room===hall&&channel) {
       const old=channel;
       channel=null;
@@ -529,8 +532,9 @@ function nav() {
     Light.badge?.();
     div(p, "grow");
     btn(p, "外观", toggle, "", "moon");
+    btn(p,"设置",()=>{railOpen(false);location.hash="settings"},"","gear");
     let a = btn(p, "", profile);
-    a.title = "我的资料";
+    a.title = "我的主页";a.setAttribute("aria-label",a.title);
     av(a, me.id);
   }
   function sidebar() {
@@ -650,7 +654,7 @@ function nav() {
     if(r.kind==="dm"){
       const peer=other(r.id);
       face.setAttribute("role","button");
-      face.setAttribute("aria-label","查看个人名片");
+      face.setAttribute("aria-label","查看个人主页");
       face.tabIndex=0;
       face.onclick=()=>person(peer);
       face.onkeydown=e=>{
@@ -785,6 +789,7 @@ function nav() {
       !m ||
       m.seen >= num ||
       document.hidden ||
+      !/^(#(chat|contacts)?)?$/.test(location.hash) ||
       !stream.clientWidth ||
       !near() ||
       marking[room] >= num
@@ -1288,7 +1293,7 @@ function nav() {
       const a = av(line, x.sender,!x.sender&&x.guest_post?"游客":nick(x.sender));if(x.sender){
       a.onclick = () => x.sender===botId?run(()=>botPanel(current())):person(x.sender);
       a.style.cursor = "pointer";
-      a.title = self ? "我的资料" : (!x.sender&&x.guest_post?"游客":nick(x.sender)) + " · 查看名片";
+      a.title = self ? "我的主页" : nick(x.sender) + " · 查看主页";
       a.tabIndex = follow ? -1 : 0;
       a.setAttribute("role", "button");
       a.setAttribute("aria-label", a.title);
@@ -1849,57 +1854,39 @@ let typingAt = 0;
     b.title = "复制个人编号";
   }
   function person(id) {
-    if (id === me.id) return profile();
-    const x = people[id];
-    if (!x) return;
-    const p = pop("个人名片"),
-      d = div(p, "identity");
-    const face = av(d, id),
-      info = div(d, "grow");
-    div(info, "cut personName", x.nick);
-    copyHandle(info, x);
+    if (!id || !me) return;
+    close();
+    railOpen(false);
+    location.hash=id===me.id ? "me" : "user/"+id;
+  }
+  function profile(){person(me.id)}
+  function contactActions(p,id) {
+    const x=people[id];
+    if(!x || !me || me.id===id || id===botId)return;
     const dm=rooms.find(r=>r.kind==="dm"&&r.expires&&other(r.id)===id);
     if(dm)div(p,"qTemp",Date.parse(dm.expires)>Date.now()
       ?"临时私聊 · "+remaining(dm.expires)+" 后销毁，发言续期"
       :"临时私聊 · 已到期，等待清理");
-    div(p, "signature", x.bio || "暂未设置个性签名");
-    if (x.avatar_rev) {
-      face.title = "查看头像";
-      face.style.cursor = "zoom-in";
-      face.onclick = async () => {
-        const src = await portrait(id);
-        if (src && p.isConnected) {
-          const q = pop(x.nick);
-          renderPortrait(q, src, "expanded");
-          btn(q, "返回名片", () => person(id), "sub");
-        }
-      };
+    const change=async action=>{
+      await relationship(action,id);
+      if(location.hash.split("/")[1]===id) Light.route(true);
+    };
+    if(blocked(id)){
+      btn(p,"解除拉黑",()=>change("unblock"),"sub");return;
     }
-    if(id!==botId){
-      if(blocked(id)){
-        btn(p,"解除拉黑",()=>relationship("unblock",id),"solid");return;
-      }
-      btn(p,personal.contacts.includes(id)?"移除联系人":"添加联系人",()=>relationship(personal.contacts.includes(id)?"remove":"add",id),"sub");
-      btn(p,"加入黑名单",()=>ask("拉黑 "+x.nick+"？","将移出联系人，双方无法互发私聊消息。共同群聊不受影响。",()=>relationship("block",id),"确认拉黑",true),"sub danger");
+    const saved=personal.contacts.includes(id);
+    btn(p,saved?"移除联系人":"添加联系人",()=>change(saved?"remove":"add"),"sub","users");
+    if(current() && current().kind!=="dm" && group(room).some(m=>m.person===id)){
+      btn(p,"在当前群聊中提及",()=>{
+        Light.chat();
+        app.classList.add("inside");
+        insert("@"+x.nick+" ");
+      },"sub");
     }
-    if (current()?.kind !== "dm"&&group(room).some(m=>m.person===id))
-      btn(
-        p,
-        "在当前会话中提及",
-        () => {
-          close();
-          insert("@" + x.nick + " ");
-        },
-        "sub",
-      );
-    if(!me.is_anonymous&&id!==me.id)btn(p,"发起临时私聊",async()=>{close();await enter(await rpc("dm",{target:id,num:24}))},"sub");
-    btn(
-      p,
-      "发消息",
-      async () => enter(await rpc("dm", { target: id })),
-      "solid",
-      "chat",
-    );
+    if(!me.is_anonymous) btn(p,"发起临时私聊",async()=>{
+      const rid=await rpc("dm",{target:id,num:24});Light.chat();await enter(rid);
+    },"sub","clock");
+    btn(p,"加入黑名单",()=>ask("拉黑 "+x.nick+"？","将移出联系人，双方无法互发私聊消息。共同群聊不受影响。",()=>change("block"),"确认拉黑",true),"sub danger");
   }
   let guestRules;
   async function guestSeen(){
@@ -1909,8 +1896,8 @@ let typingAt = 0;
     const m=Math.ceil((Date.parse(t)-Date.now())/60000);
     return m<=0?"等待清理":(m>=60?Math.floor(m/60)+" 小时 ":"")+m%60+" 分钟";
   }
-  function profile() {
-    const p = pop("我的资料"),
+  function editProfile(p) {
+    const
       x = people[me.id],
       top = div(p, "identity"),
       pick = el(p, "input");
@@ -1936,14 +1923,14 @@ let typingAt = 0;
       }
       btn(p,bound?"更换邮箱":"绑定邮箱",()=>{
         const box=pop(bound?"更换邮箱":"绑定邮箱");
-        Light.mailForm({div,el,btn,field},box,true,false,u=>{me=u;profile();toast("邮箱已验证")});
+        Light.mailForm({div,el,btn,field},box,true,false,u=>{me=u;close();Light.route();toast("邮箱已验证")});
       },"sub");
     }
     if(me.is_anonymous){
       const line=div(p,"hint","游客 · 临时身份，退出后无法找回");
       guestSeen().then(()=>{if(guestRules?.expires&&guestRules.enabled)line.textContent="游客 · 剩余 "+remaining(guestRules.expires)+"，发送消息续期。"});
       btn(p,"注册独立账号",()=>ask("退出并注册","新账号不会继承游客数据，退出后无法找回游客。",async()=>{
-        sessionStorage.lightSignup="1";await api.auth.signOut({scope:"local"});location.reload()
+        history.replaceState(null,"",location.pathname);sessionStorage.lightSignup="1";await api.auth.signOut({scope:"local"});location.reload()
       },"退出并注册"),"sub");
     }
     const actions = div(info, "flex faceActions");
@@ -1979,7 +1966,7 @@ let typingAt = 0;
     bio.oninput = () => (count.textContent = bio.value.length + " / 100");
     bio.oninput();
     const buttons = div(fields, "flex");
-    btn(buttons, "取消", close, "grow sub");
+    btn(buttons, "取消", () => Light.back("me"), "grow sub");
     const submit = btn(
       buttons,
       "保存资料",
@@ -2011,6 +1998,7 @@ let typingAt = 0;
           paint();
           if(v&&src){const confirmed=await portrait(me.id);toast(confirmed===src?"头像已同步，资料已保存":"资料已提交，头像暂时无法回读，请稍后刷新")}else toast("资料已保存");
           refresh(false);
+          if(p.isConnected) Light.back("me");
         } finally {
           fields.inert = top.inert = false;
           submit.textContent = "保存资料";
@@ -2028,6 +2016,7 @@ let typingAt = 0;
             ? "游客无法重新登录此账号，退出后将失去访问权限。"
             : "退出当前设备？",
           async () => {
+            history.replaceState(null,"",location.pathname);
             await get(api.auth.signOut({ scope: "local" }));
             location.reload();
           },
@@ -2194,10 +2183,12 @@ let typingAt = 0;
       }
     };
     p.tabIndex = -1;
-    p.focus();
+    p.focus({preventScroll:true});
   }
-  function showMembers(r = current(), mention = false) {
-    const p = pop(mention ? "提及成员" : "成员 · " + group(r.id).length);
+  function showMembers(r = current(), mention = false, page = null) {
+    if(!mention&&!page)return roomPages.open("members",r);
+    const p = page || pop("提及成员");
+    if(page)el(p,"h2","rpSubhead","成员 · "+group(r.id).length);
     if(r.id===hall)div(p,"muted","仅列出在大厅发过言的成员。首次发言后你的名片将对大厅成员可见。");
     const q = field(p, "搜索成员");
     const list = div(p, "");
@@ -2206,7 +2197,7 @@ let typingAt = 0;
       if(mention&&aiState?.running&&aiState.enabled&&!aiState.direct&&"小沐 memos ai".includes(q.value.trim().toLowerCase()))btn(list,"✦ 小沐 · AI",()=>{close();insert("@小沐 ")},"sub");
       for (const m of group(r.id)) {
         const id = m.person;
-        if (!nick(id).includes(q.value)) continue;
+        if (!nick(id).toLowerCase().includes(q.value.trim().toLowerCase())) continue;
         const d = div(list, "member");
         av(d, id);
         btn(
@@ -2224,7 +2215,7 @@ let typingAt = 0;
           btn(d, m.muted ? "解除" : "禁言", async () => {
             await rpc("mute", { r: r.id, target: id });
             await sync();
-            showMembers(r);
+            if(p.isConnected)draw();
           });
           btn(
             d,
@@ -2235,7 +2226,8 @@ let typingAt = 0;
                 "移出后此账号不能再次加入本群。",
                 async () => {
                   await rpc("kick", { r: r.id, target: id });
-                  refresh(false);
+                  await sync();
+                  if(p.isConnected)draw();
                 },
                 "移出",
                 true,
@@ -2248,140 +2240,26 @@ let typingAt = 0;
     q.oninput = draw;
     draw();
   }
-  async function settings(r = current()) {
-    const p = pop(title(r)),
-      m = mine(r.id),
-      id = r.id;
-    const action = async (op, arg = "") => {
-      await rpc(op, { r: id, arg });
-      close();
-      await sync();
-      if (!mine(room)) await openRoom(hall, false);
-    };
-    btn(
-      p,
-      m.pinned ? "取消置顶" : "置顶会话",
-      () => action("pin"),
-      "sub",
-      "pin",
-    );
-    btn(
-      p,
-      m.quiet ? "恢复未读提醒" : "消息免打扰",
-      () => action("quiet"),
-      "sub",
-    );
-    btn(p,completed(id)?"恢复到消息":"移至已完成",()=>roomAction(r,completed(id)?"restore":"complete"),"sub");
-    btn(p, "查看成员", () => showMembers(r), "sub", "users");
-    btn(p,"✦ 小沐 · AI 助手",()=>botPanel(r),"sub");btn(p, "定时发送列表", () => due(r), "sub", "clock");
-    if (r.kind !== "group") return;
-    if (r.owner_id === me.id) {
-      const a = await get(table("invites").select().eq("room", id).single());
-      const url = new URL(location.href);
-      url.search = "";
-      url.hash = "";
-      url.searchParams.set("join", a.code);
-      const i = field(p, "邀请链接 · 仅分享给信任的人", url.href);
-      i.readOnly = true;
-      i.onclick = () => i.select();
-      btn(
-        p,
-        "复制邀请链接",
-        async () => {
-          await navigator.clipboard.writeText(url.href);
-          toast("已复制");
-        },
-        "solid",
-      );
-      btn(
-        p,
-        "重置邀请链接",
-        () => ask("重置邀请链接", "旧链接将立即失效。", () => action("reset")),
-        "sub",
-      );
-      btn(
-        p,
-        "修改群名称",
-        () => promptBox("群名称", r.title, (v) => action("rename", v)),
-        "sub",
-      );
-      btn(
-        p,
-        "编辑群公告",
-        () =>
-          promptBox(
-            "群公告",
-            r.announcement,
-            (v) => action("announce", v),
-            true,
-          ),
-        "sub",
-      );
-      btn(
-        p,
-        "解散群聊",
-        () =>
-          ask(
-            "解散群聊",
-            "将删除该群的消息记录，无法恢复。",
-            () => action("disband"),
-            "解散",
-            true,
-          ),
-        "danger",
-      );
-    } else
-      btn(
-        p,
-        "退出群聊",
-        () =>
-          ask(
-            "退出群聊",
-            "退出后将无法访问群消息。",
-            () => action("leave"),
-            "退出",
-            true,
-          ),
-        "danger",
-      );
-  }
-  async function myAlarms(r,cancel_id=null){
- const rows=await get(api.rpc("ch_my_alarms",{r:r.id,cancel_id}));
- const p=pop("我的提醒");div(p,"hint","仅显示你在本会话创建的提醒 · 到时小沐会在这里公开提醒。暂停时延后投递。");
- if(!rows.length)div(p,"hint","暂无提醒。试试发给小沐：明天上午九点提醒我开会。");
- for(const a of rows){div(p,"hint",new Date(a.due).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" 北京时间");div(p,"",a.body);btn(p,"取消提醒",()=>ask("取消这条提醒？",a.body,()=>myAlarms(r,a.id),"确认取消",true),"danger")}
- }
- async function due(r) {
-    const p = pop("定时发送"),
-      rows = await get(table("due").select().eq("room", r.id).order("due"));
-    btn(p,"小沐 · 我的提醒",()=>myAlarms(r),"sub");if (!rows.length) div(p, "hint", "没有等待发送的消息");
-    for (const x of rows) {
-      div(p, "hint", date(x.due));
-      div(p, "cut", x.body);
-      btn(
-        p,
-        "取消发送",
-        async () => {
-          await get(table("due").delete().eq("id", x.id));
-          due(r);
-        },
-        "danger",
-      );
-    }
-  }
-  
+  function settings(r=current()){roomPages.open("settings",r)}
+  function myAlarms(r){roomPages.open("alarms",r)}
+  function due(r){roomPages.open("scheduled",r)}
+
 const botId='00000000-0000-4000-8000-00000000b07a';
-async function botPanel(r){
+async function botPanel(r,page){
+ if(!page)return roomPages.open("assistant",r);
  const admin=false;
  const request=opts=>admin?call("assistant",{room:r.id,opts}):get(api.rpc("ch_ai_config",{r:r.id,opts}));
- const cfg=await request(null),p=pop("小沐 · MemOS"),privatePair=r.kind==="dm"&&!cfg.direct;
+ const waiting=div(page,"hint","正在读取设置…");
+ const cfg=await request(null),p=page,privatePair=r.kind==="dm"&&!cfg.direct;
+ if(!page.isConnected)return;
+ waiting.remove();
  const note=t=>{const a=document.createElement('div');a.className=admin?'muted':'hint';a.style.cssText='font-size:13px;line-height:1.65;overflow-wrap:anywhere';a.textContent=t;p.append(a);return a};
  const modes={mention:"仅 @ 或引用回复",keyword:"关键词、@ 或引用",smart:"智能判断是否参与",all:"自动回复每条消息"};
  note((cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
  if(!cfg.running)note('小沐已由后台全局暂停。');if(!admin&&cfg.enabled){
  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
  for(const t of ['@小沐',...(cfg.tools?['/天气','/搜索','/翻译','/读文件','/画图','/识图']:[]),'/帮助']){
- btn(bar,t,()=>{if(room!==r.id)return;close();draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
+ btn(bar,t,async()=>{roomPages.chat();if(room!==r.id||!app.classList.contains("inside"))await enter(r.id);if(room!==r.id)return;draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
  if(cfg.tools&&cfg.auto)note("可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。");if(cfg.tools)note("图片和文件可随消息发送或引用，最大 8 MB。提醒会在当前会话公开发送。")
  }
  btn(p,"我的提醒",()=>myAlarms(r),"sub");if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
@@ -2415,11 +2293,11 @@ async function botPanel(r){
  if(a.type==='number'&&(!a.value||!a.validity.valid))return toast('请检查数字范围');
  opts[k]=a.type==='checkbox'?a.checked:a.value}
  saveBot.disabled=true;
- try{await request(opts);botState(r.id).catch(()=>{});close();toast('小沐设置已保存')}finally{saveBot.disabled=false}
+ try{await request(opts);botState(r.id).catch(()=>{});if(p.isConnected)roomPages.route(true);toast('小沐设置已保存')}finally{saveBot.disabled=false}
  },admin?'primary':'solid')
 }
 
-async function botChat(){const id=await rpc("dm",{target:botId});close();await enter(id)}
+async function botChat(){const id=await rpc("dm",{target:botId});if(document.body.classList.contains("roomReading"))roomPages.chat();else close();await enter(id)}
   function newChat() {
     const p = pop("发起聊天");btn(p,"✦ 和小沐聊天 · MemOS",botChat,"sub");
     btn(
@@ -2489,40 +2367,21 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   $("settings").onclick = () => run(() => settings());
   $("users").onclick = () => showMembers();
   $("back").onclick = () => app.classList.remove("inside");
-  $("find").onclick = () => {
-    const p = pop("查找聊天记录"),
-      q = field(p, "关键词"),
-      results = div(p, "");
-    q.focus();
-    let timer;
-    q.oninput = () => {
-      clearTimeout(timer);
-      timer = setTimeout(
-        () =>
-          run(async () => {
-            const v = q.value.trim();
-            results.replaceChildren();
-            if (!v) return;
-            const rows = await get(
-              table("posts")
-                .select()
-                .eq("room", room)
-                .eq("recalled", false)
-                .ilike("body", "%" + v.replace(/[\\%_]/g, "\\$&") + "%")
-                .order("id", { ascending: false })
-                .limit(50),
-            );
-            if (q.value.trim() !== v) return;
-            if (!rows.length) div(results, "empty", "没有匹配的消息");
-            for (const x of rows) {
-              div(results, "hint", (!x.sender&&x.guest_post?"游客":nick(x.sender)) + " · " + date(x.sent));
-              btn(results, x.body, () => jump(room, x.id), "full cut");
-            }
-          }),
-        300,
-      );
-    };
-  };
+  const roomPages=Light.roomPages({
+    el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,title,
+    user:()=>me,rooms:()=>rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
+    showMembers,botPanel,go:jump,seen,
+    resumeRoom:async id=>{
+      if(!mine(id))return;
+      if(room!==id)await openRoom(id);
+      else app.classList.add("inside");
+    },
+    leaveRoom:async id=>{
+      roomPages.chat();
+      if(room===id&&!mine(room))await openRoom(hall,false);
+    },
+  });
+  $("find").onclick=()=>roomPages.open("search",current());
   const tools = $("tools");
   const aiBtn=btn(tools,"✦ AI",()=>botPanel(current()),"mini");
   aiBtn.title="小沐 · 机器人设置与快捷指令";aiBtn.style.cssText="color:#859cff;white-space:nowrap;font-size:13px;width:auto;flex-shrink:0";
@@ -2684,7 +2543,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   $("query").addEventListener("keydown",e=>{
     if(e.key==="Enter"&&!e.isComposing&&e.target.value.trim())location.hash="search/"+encodeURIComponent(e.target.value.trim())
   });
-  Light.ask({renderPortrait,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
+  Light.ask({renderPortrait,av,portrait,copyHandle,editProfile,contactActions,blocked,icon,botId,seen,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
   setInterval(()=>{if(!document.hidden&&current()?.expires&&current().kind!=="dm"&&room)header()},60000);
   api.auth.onAuthStateChange((event, s) => {
     if (me && (event === "SIGNED_OUT" || (s && s.user.id !== me.id)))
@@ -2693,7 +2552,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});close();await e
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && me) { nav();refreshProgress();
       refreshLimit();
-      document.title = "轻聊";
+      if(!document.body.matches(".reading,.roomReading"))document.title = "轻聊";
       refresh(true);
       seen();
     }

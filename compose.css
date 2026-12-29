@@ -1,0 +1,97 @@
+/* Writing centre and full-page editor */
+.cwPage {width:100%; max-width:900px; margin:0 auto; min-width:0; color:var(--text)}
+.cwLine {display:flex; align-items:center; gap:10px; min-width:0}
+.cwTop {margin:4px 0 20px}
+.cwTop h1 {font-size:22px; line-height:1.4; letter-spacing:.02em}
+#forum .cwPage :is(button,a) {text-decoration:none}
+#forum .cwPage :is(button,a):focus-visible {outline:2px solid var(--blue); outline-offset:1px}
+#forum .cwPage .cwQuiet {color:var(--muted)}
+#forum .cwPage .cwLink {color:var(--blue); font-weight:600}
+#forum .cwPage .cwDanger {color:#e35858}
+#forum .cwPage .qPrimary {color:#fff; background:#285fe4; padding:10px 22px; border-radius:10px; font-size:14px}
+#forum .cwPage .qPrimary:hover {background:#154fd6}
+.cwChoices {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin:0 0 22px}
+#forum .cwChoice,.cwDrafts,.cwPaper,.cwContext {background:var(--bg); border:1px solid var(--line); border-radius:16px; min-width:0}
+#forum .cwChoices .cwChoice {display:flex; align-items:flex-start; justify-content:flex-start; flex-direction:column; gap:5px; color:var(--text); padding:22px; transition:box-shadow .16s,border-color .16s}
+#forum .cwChoices .cwChoice:hover {border-color:var(--blue); box-shadow:0 4px 14px #1737640b}
+.cwChoice strong {font-weight:650; font-size:17px}
+.cwIcon {display:grid; place-items:center; padding:11px; border-radius:13px; margin-bottom:10px; color:var(--blue); background:var(--sel)}
+.cwIcon svg {fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; width:22px; height:22px}
+.cwmoment .cwIcon {color:#129b86; background:#16af8f17}
+.cwpoll .cwIcon {color:#dd8832; background:#e993271a}
+.cwarticle .cwIcon {color:#9471ea; background:#9364fe17}
+.cwDrafts {padding:22px 26px}
+.cwDrafts h2 {font-size:17px; margin-bottom:5px}
+.cwDrafts>.qInfo {margin-bottom:15px}
+.cwDraft {display:flex; align-items:center; gap:10px; border-block-start:1px solid var(--line)}
+#forum .cwPage .cwResume {display:block; text-align:left; flex:1; min-width:0; padding:15px 0; color:var(--text); background:none; line-height:1.6}
+#forum .cwPage .cwResume:hover strong {color:var(--blue)}
+.cwDraft strong {display:block; font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.cwEmpty {padding:34px 12px; text-align:center; border-block-start:1px solid var(--line); color:var(--muted)}
+.cwPaper {padding:0 26px; overflow-wrap:anywhere}
+.cwContext {margin-bottom:12px; padding:14px 22px}
+.cwContext strong {display:block; margin-top:4px; font-size:16px; white-space:normal; overflow-wrap:anywhere}
+.cwEditorTop {min-height:58px; border-block-end:1px solid var(--line); padding:10px 0; gap:18px}
+.cwCount {text-align:right; white-space:nowrap}
+#forum .cwPaper .qModes {padding:3px; background:var(--chip); border-radius:9px}
+#forum .cwPaper .qModes button {padding:5px 14px; border-radius:7px}
+#forum .cwPaper .qModes button.qOn {color:var(--blue); background:var(--bg); box-shadow:0 1px 4px #171d3410}
+.cwNotice {display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 13px; margin-top:12px; font-size:14px; background:var(--sel); border-radius:10px}
+.cwNotice .grow {min-width:150px}
+.cwPage .qWrite {gap:12px; padding-top:10px}
+#forum .cwPage .cwTitle {padding:6px 2px; border:none; border-radius:0; background:transparent; font-size:24px; line-height:1.5}
+#forum .cwPage .qFormats {gap:3px; padding:6px 0; margin:0; border-block-start:0; overflow-x:auto; flex-wrap:nowrap; scrollbar-width:thin}
+#forum .cwPage .qFormats button {color:var(--text); flex:none; padding:7px 10px; font-size:13px}
+#forum .cwPage .qFormats button:hover {color:var(--blue)}
+.cwPage .qFormats button:nth-child(-n+4) {font-family:Georgia,serif; font-size:16px!important; line-height:1.15!important; width:34px}
+.cwPage .qFormats button:nth-child(-n+2) {font-weight:bold}
+.cwPage .qFormats button:nth-child(3) {font-style:italic}
+.cwPage .qFormats button:nth-child(4) {text-decoration:line-through}
+#forum .cwPage .qPanes :is(.qProof,textarea) {background:none; padding:4px; height:clamp(245px,40dvh,600px); border:none; border-radius:0; font-size:16px; min-width:0; scrollbar-width:thin}
+#forum .cwPage .qPanes.split .qProof {border-left:1px solid var(--line);padding-left:16px}
+#forum .cwPage .qProof .md {margin:0}
+#forum .cwPage .qProof button {margin:9px 0 0}
+.cwActions {gap:4px; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:8px}
+#forum .cwPage .cwActions button {font-size:14px}
+#forum .cwPage .cwActions button[aria-pressed=true],#forum .cwPage .cwActions button[aria-expanded=true] {background:var(--sel); color:var(--blue)}
+.cwAssist {background:var(--side); border-radius:10px; padding:6px; color:var(--text)}
+.cwImages {display:flex; flex-wrap:wrap; gap:8px}
+.cwImage {position:relative; width:72px; height:72px}
+.cwImage img {display:block; width:100%; height:100%; object-fit:cover; border-radius:8px}
+#forum .cwImage button {position:absolute; top:2px; right:2px; padding:0; color:white; background:#1a2137ac; font-size:17px; width:25px; height:25px; border-radius:50%}
+.cwImages:empty,.cwFeedback:empty {display:none}
+.cwFeedback {color:#b76632}
+.cwDate {white-space:nowrap}
+.cwPoll {margin:5px 0; padding:16px; border:1px solid var(--line); border-radius:12px}
+.cwPoll .cwLine select {width:auto}
+.cwOptions {display:grid; gap:8px; margin:10px 0 4px}
+.cwPoll .cwDate {margin-top:10px}
+.cwPage .cwFooter {padding:15px 0; border-top:1px solid var(--line); margin-top:4px; gap:4px}
+@media(max-width:899px){
+  .cwPage .qPanes.split {grid-template-columns:minmax(0,1fr)}
+  #forum .cwPage .qPanes.split .qProof {border:0; padding:4px}
+  #forum .cwPaper .qModes button:nth-child(2) {display:none}
+}
+@media(max-width:760px){
+  .cwPage {padding-top:10px}
+  .cwTop {margin:0 3px 12px}
+  .cwTop h1 {font-size:19px}
+  .cwChoices {grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:0 0 12px}
+  #forum .cwChoices .cwChoice {padding:15px; gap:4px}
+  .cwChoice strong {font-size:16px}
+  .cwIcon {padding:8px; margin-bottom:6px; border-radius:10px}
+  .cwDrafts {padding:16px}
+  .cwDraft .cwLine {gap:1px; flex-wrap:wrap; max-width:94px; justify-content:flex-end}
+  .cwPaper {padding:0 13px}
+  .cwEditorTop {min-height:50px; gap:6px; flex-wrap:wrap; padding:8px 0}
+  .cwEditorTop .qInfo {font-size:12px}
+  #forum .cwPaper .qModes button {padding:5px 11px}
+  #forum .cwPage .cwTitle {font-size:20px; padding:1px}
+  #forum .cwPage .qFormats {padding:0 0 5px}
+  #forum .cwPage .qPanes :is(.qProof,textarea) {height:clamp(225px,37dvh,390px)}
+  #forum .cwPage .cwActions button {font-size:13px; padding:9px}
+  .cwPoll {padding:10px}
+  .cwPage .cwFooter .cwLine {gap:2px}
+  #forum .cwPage .cwFooter .qPrimary {padding:10px 14px}
+  #forum .cwPage input[type=datetime-local] {min-width:0; flex:1}
+}

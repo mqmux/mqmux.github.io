@@ -8,39 +8,75 @@ Light.ask=ctx=>{
   const {data:v,error:e}=await api.rpc("ask_api",{p:{...data,op}});
   if(e)throw Error(({locked:"讨论已关闭",vote:"投票已截止或选项无效",rate:"发布过于频繁",blocked:"已屏蔽", "account required":"仅正式账号可参与"})[e.message]||"操作未完成，请刷新重试");return v;
  };
- const goto=h=>{if(location.hash==="#"+h)route();else location.hash=h};
- function chat(){close();location.hash="chat";root.hidden=true;document.body.classList.remove("reading")}
+ const goto=h=>{close();if(location.hash==="#"+h)route();else location.hash=h};
+ function chat(){close();location.hash="chat";root.hidden=true;document.body.classList.remove("reading");requestAnimationFrame(ctx.seen)}
+ Light.chat=chat;
+ let resumeHash;
+ function loginNow(type="登录"){
+   resumeHash=location.hash.slice(1);
+   chat();login(type);
+ }
+ Light.resume=()=>{if(resumeHash){const h=resumeHash;resumeHash=null;goto(h)}};
+ Light.back=fallback=>{if(history.state?.lightFrom)history.back();else goto(fallback)};
  function eligible(){
-  if(can)return true;toast(user()?"游客只可浏览轻问，请使用正式账号登录":"请登录后参与");return false
+   if(can && user()&&!user().is_anonymous)return true;
+   if(!user())loginNow();else toast("请使用正式账号参与轻问");return false
  }
  const heading=x=>x.title||x.body.slice(0,46);
- function nav(p,t,h,c=""){return btn(p,t,()=>goto(h),c)}
+ function nav(p,t,h,c=""){
+   const a=el(p,"a",("pageLink "+c).trim(),t);
+   a.href="#"+h;
+   a.addEventListener("click",e=>{
+      if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey && a.hash===location.hash){
+        e.preventDefault();close();root.scrollTo({top:0,behavior:"smooth"});
+      }
+   });
+   return a;
+ }
+ const paths={
+   paper:"M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4",
+   user:"M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2",
+   compass:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M16 8l-2.4 5.6L8 16l2.4-5.6z",
+   heart:"M20 5a5.4 5.4 0 0 0-8 1 5.4 5.4 0 0 0-8-1C-1 10 5 15 12 21c7-6 13-11 8-16Z",
+   trend:"M3 18l6-7 4 4 8-9m-7 0h7v7",
+   help:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 3v.25",
+   poll:"M4 20V9h4v11H4ZM10 20V4h4v16h-4ZM16 20v-8h4v8h-4Z",
+   thumb:"M3 10h4v11H3zM7 11l5-9q4 0 2 7h5q3 0 2 4l-2 6q-.5 2-3 2H7",
+   down:"M5 9l7 7 7-7",
+   bookmark:"M5 4q0-2 2-2h10q2 0 2 2v18l-7-5-7 5z",
+   share:"M14 3l7 6-7 6v-4C7 11 5 15 3 19c0-9 4-12 11-12z",
+   check:"M4 12l5 5 11-11",
+   refresh:"M21 4v6h-6m-12 10v-6h6M20 10a8 8 0 0 0-15-3M4 14a8 8 0 0 0 15 3",
+   sun:"M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"
+ };
+ function visual(node,k){
+    const icon=paths[k]?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>':ctx.icon(k);
+    node.insertAdjacentHTML("afterbegin",icon);
+    node.firstElementChild.setAttribute("aria-hidden","true");return node
+ }
+ function tag(b,t){b.title=t;b.setAttribute("aria-label",t);return b}
  function post(id){goto("post/"+id)}
- const link=x=>location.href.split("#")[0].split("?")[0]+"#post/"+x.id;
+ const link=x=>location.origin+location.pathname+"#post/"+x.id;
  async function ai(action,text,id){
   const {data,error}=await api.functions.invoke("light-ask",{body:{action,text:text.slice(0,12000),id}});
   if(error||!data?.text)throw Error(error?.context?.status===429?"AI 次数已用完或已关闭":"小沐暂时无法回复，请稍后重试");
   return action==="回答"?data:data.text
  }
+ let seedDraft=null;
+ function takeSeed(kind,id){
+   const v=seedDraft;seedDraft=null;
+   if(v&&v.kind===kind && v.id===id)return v
+ }
  function compose(kind,x,seed){
-  if(!eligible())return;
-  const d=pop(kind==="edit"?"修改内容":types[kind]);
-  Light.write({...ctx,user:user(),d,kind,x,seed,ai,save:async data=>{
-   const id=await call(kind==="edit"?"edit":"post",{...data,kind,id:x?.id});
-   close();if(data.publish&&Date.parse(data.publish)>Date.now())goto("ask/mine");else post(x?.id||id)
-  }})
- }
- Light.compose=async text=>{if(!user()||user().is_anonymous)return;can=(await call("read",{mode:"mine"})).formal;compose("article",null,text)};
- function publish(){
    if(!eligible())return;
-   const d=pop("发布到轻问");
-   for(const k of ["question","article","moment","poll"])btn(d,types[k],()=>compose(k),"sub");
-   for(const key of Object.keys(localStorage).filter(k=>k.startsWith("askDraft:"+user().id+":"))){
-     const [,uid,k,id]=key.split(":");const draft=JSON.parse(localStorage[key]);
-     if(!draft.body&&!draft.title)continue;
-     btn(d,"草稿 · "+(draft.title||draft.body).slice(0,38),async()=>{let x;if(+id)x=(await call("read",{id:+id})).rows.find(v=>v.id===+id);compose(k,x)})
-   }
+   seedDraft=seed?{body:seed,title:x?.title,kind,id:x?.id||0}:null;
+   goto("write/"+kind+(x?.id?"/"+x.id:""))
  }
+ Light.compose=async text=>{
+   if(!user()||user().is_anonymous)return;
+   can=(await call("read",{mode:"author"})).formal;
+   compose("article",null,text)
+ };
  async function share(x){
   const p=pop("分享轻问");
   btn(p,"复制分享链接",async()=>{await navigator.clipboard.writeText(link(x));toast("链接已复制")},"solid");
@@ -80,34 +116,57 @@ Light.ask=ctx=>{
  function card(p,x,detail=false,parent){
   const box=div(p,"qCard"),h=div(box,"qHead"),id=x.id,mine=x.author&&x.author===user()?.id;
   const by=x.ai?"✦ 小沐 · AI":x.nick||"已注销用户";
-  const avatar=div(h,"qAva",by[0]);if(!x.ai&&/^data:image\/(webp|png|jpeg);base64,/i.test(x.avatar)){avatar.replaceChildren();ctx.renderPortrait(avatar,x.avatar,"qPortrait",by[0])}if(x.author&&!x.ai)nav(h,by,"user/"+x.author,"qAuthor");else div(h,"",by);
-  div(h,"grow",types[x.kind]+(x.featured?" · 精选":"")+(parent?.accepted===id?" · ✓ 已采纳":"")+(x.locked?" · 已关闭":""));
-  div(h,"", (Date.parse(x.born)>Date.now()?"待发布 ":"")+dt(x.born)+(x.edited?" 已编辑":""));
+  const href=x.author&&!x.ai?(mine?"me":"user/"+x.author):null;
+  const avatar=href?tag(nav(h,by[0],href,"qAva"),by+"的主页"):div(h,"qAva",by[0]);
+  if(!x.ai&&/^data:image\/(webp|png|jpeg);base64,/i.test(x.avatar)){
+    avatar.replaceChildren();ctx.renderPortrait(avatar,x.avatar,"qPortrait",by[0])
+  }
+  if(href)nav(h,by,href,"qAuthor");else div(h,"",by);
+  div(h,"qKind",types[x.kind]+(x.featured?" · 精选":"")+(parent?.accepted===id?" · 已采纳":"")+(x.locked?" · 已关闭":""));
+  const stamp=el(h,"time","", (Date.parse(x.born)>Date.now()?"待发布 ":"")+dt(x.born)+(x.edited?" 已编辑":""));
+  stamp.dateTime=x.born;stamp.title=new Date(x.born).toLocaleString("zh-CN");
   if(x.title)nav(box,x.title,"post/"+id,"qTitle");
-  if(detail)rich(box,x.body,x.ai);else {const b=div(box,"qSnippet",x.body.slice(0,250));b.onclick=()=>post(id)}
+  if(detail)rich(box,x.body,x.ai);
+  else if(x.body)nav(box,x.body.slice(0,250),"post/"+id,"qSnippet");
+  if(x.parent&&!parent)nav(box,"查看上文","post/"+x.parent,"qParent");
   if(x.photos?.length){const grid=div(box,"qPhotos");for(const path of x.photos){
-    const img=el(grid,"img");img.loading="lazy";img.src=api.storage.from("light-ask").getPublicUrl(path).data.publicUrl;img.onclick=()=>image(img.src)
+    const img=el(grid,"img");img.loading="lazy";img.alt="查看配图";img.tabIndex=0;img.setAttribute("role","button");img.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();img.click()}};img.src=api.storage.from("light-ask").getPublicUrl(path).data.publicUrl;img.onclick=()=>image(img.src)
   }}
   if(x.kind==="poll")poll(box,x);
   if(x.tags){const tags=div(box,"qTags");for(const tag of x.tags.split(/[\s,#，]+/).filter(Boolean).slice(0,8))nav(tags,"# "+tag,"search/"+encodeURIComponent(tag))}
-  const bar=div(box,"qTools");
-  function mark(k,label){btn(bar,label,async()=>{if(!eligible())return;await call("mark",{id,action:k});route(true)},k in x.mine?"qOn":"")}
-  mark("like","▲ "+x.likes);mark("down","▽");nav(bar,(x.kind==="question"?"回答 ":"评论 ")+x.replies,"post/"+id);
-  mark("save",("save" in x.mine?"★ ":"☆ ")+(x.saves||"收藏"));
-  btn(bar,"分享",()=>share(x));
+  const bar=div(box,"qTools qFeedback");
+  function mark(k,label,ic,desc,section=bar){
+    const b=btn(section,label,async()=>{
+      if(!eligible())return;
+      b.disabled=true;
+      try{await call("mark",{id,action:k});if(box.isConnected)await route(true)}
+      finally{b.disabled=false}
+    },k in x.mine?"qOn":"");
+    b.setAttribute("aria-pressed",String(k in x.mine));
+    if(ic)visual(b,ic);
+    if(desc)tag(b,(k in x.mine?"取消":"")+desc)
+  }
+  mark("like",x.likes||"赞同","thumb","赞同");
+  mark("down","","down","反对");
+  const count=(x.kind==="question"?"回答":"评论")+(x.replies?" "+x.replies:"");
+  const comments=detail&&!parent?btn(bar,count,()=>root.querySelector(".replyTabs")?.scrollIntoView({block:"start",behavior:"smooth"})):nav(bar,count,"post/"+id);
+  visual(comments,"chat");
+  mark("save",x.saves||("save" in x.mine?"已收藏":"收藏"),"bookmark","收藏");
+  visual(btn(bar,"分享",()=>share(x)),"share");
   if(can&&detail&&!x.locked){
+    const actions=div(box,"qTools qRespond");
     if(x.kind==="question"){
-      btn(bar,"写回答",()=>compose("answer",x),"qPrimary");mark("watch","关注问题");
-      btn(bar,"临时讨论群",async()=>{const id=await call("discussion",{id:x.id});chat();await enter(id)},"qOn")
+      btn(actions,"写回答",()=>compose("answer",x),"qPrimary");mark("watch",("watch" in x.mine?"已关注":"关注问题"),"bell","关注问题",actions);
+      btn(actions,"临时讨论群",async()=>{const id=await call("discussion",{id:x.id});chat();await enter(id)},"")
     }
-    btn(bar,"回复",()=>compose("comment",x),"qOn");
-    if(parent?.author===user()?.id&&x.kind==="answer")btn(bar,"采纳",async()=>{await call("accept",{id:parent.id,answer:id});route(true)});
-    btn(bar,"✦ 小沐",()=>{
+    btn(actions,x.kind==="question"?"写评论":"回复",()=>compose("comment",x),x.kind==="question"?"":"qOn");
+    if(parent?.author===user()?.id&&x.kind==="answer")btn(actions,"采纳",async()=>{await call("accept",{id:parent.id,answer:id});route(true)});
+    btn(actions,"✦ 小沐",()=>{
       const p=pop("小沐 · 阅读助手");
       for(const k of ["总结","追问","翻译","联网查证",...(x.kind==="question"?["回答","综合回答"]:[])])btn(p,k,()=>assistant(x,k),"sub")
     })
   }
-  btn(bar,"···",()=>{
+  const menuButton=btn(bar,"",()=>{
     const d=pop("内容操作");
     if(x.parent)btn(d,"查看上文",()=>{close();post(x.parent)});
     btn(d,"导出 Markdown",()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([(x.title?"# "+x.title+"\n\n":"")+x.body],{type:"text/markdown"}));a.download="轻问-"+id+".md";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)});
@@ -121,16 +180,26 @@ Light.ask=ctx=>{
     }else{
       const reason=el(d,"input");reason.placeholder="举报原因";btn(d,"提交举报",async()=>{if(!reason.value.trim())return;await call("mark",{id,action:"report",value:reason.value});close();toast("已提交")})
     }
-  })
+  },"moreAction");
+  visual(tag(menuButton,"更多操作"),"more")
  }
 
 
  async function notices(p){
    if(!can)return div(p,"qCard","登录正式账号后可接收社区通知");
    const rows=await get(api.from("ask_notice").select().order("id",{ascending:false}).limit(80));
+   if(!p.isConnected)return;
    const head=div(p,"qTabs");btn(head,"全部已读",async()=>{await call("readall");await badge();route(true)},"qOn");
    if(!rows.length)div(p,"qCard","暂无通知");
-   for(const v of rows){const d=div(p,"qCard");nav(d,(v.seen?"":"● ")+v.info+" · "+dt(v.stamp),"post/"+v.entry,"qTitle")}
+   for(const v of rows){
+     const a=nav(p,"","post/"+v.entry,"qCard noticeRow"+(v.seen?"":" unread"));
+     visual(div(a,"noticeIcon"),v.info.includes("赞")?"thumb":"chat");
+     const info=div(a,"grow");
+     const actor=ctx.people()[v.actor];
+     el(info,"strong","",v.info);
+     div(info,"qInfo",(actor?actor.nick+" · ":"")+dt(v.stamp));
+     if(!v.seen)el(a,"span","noticeDot","未读");
+   }
  }
  async function badge(){
    if(!user()||user().is_anonymous)return;
@@ -141,120 +210,254 @@ Light.ask=ctx=>{
    if(live||user()?.is_anonymous)return;
    live=api.channel("ask:"+user().id).on("postgres_changes",{event:"*",schema:"public",table:"ask_notice",filter:"recipient=eq."+user().id},()=>{badge();if(location.hash==="#notifications")route(true)}).subscribe();badge()
  };
- async function route(keep=false){
-   const rev=++version,hash=location.hash.slice(1)||"chat";
-   const [path,arg]=hash.split("/");
-   const pos=keep===true?root.scrollTop:0;
-   if(!["ask","search","user","post","article","question","favorites","notifications"].includes(path)){
-    root.hidden=true;document.body.classList.remove("reading");if(user()&&path==="contacts")tab("联系人");return
-   }
-   document.body.classList.add("reading");root.hidden=false;root.replaceChildren();close();
-   const top=div(root,"qTop"),bar=div(top,"qBar");
-   btn(bar,"← 轻聊",chat);nav(bar,"轻问","ask","qBrand");
-   const form=el(bar,"form","qSearch"),search=el(form,"input");search.type="search";search.placeholder="搜索内容、话题或用户";
-   if(path==="search")try{search.value=decodeURIComponent(arg||"")}catch{}
-   form.onsubmit=e=>{e.preventDefault();goto("search/"+encodeURIComponent(search.value.trim()))};
-   btn(bar,"外观",toggle,"qDesk");nav(bar,"通知","notifications","qDesk qNotice");
-   let create;if(user()&&!user().is_anonymous){create=btn(bar,"＋ 发布",publish,"qPrimary");create.disabled=true}else btn(bar,user()?"游客":"登录",()=>{chat();if(!user())login("登录")},"qPrimary");
-   const grid=div(root,"qGrid"),left=div(grid,"qNav"),main=div(grid,"qFeed"),side=div(grid,"qExtra");
-   const mode=path==="favorites"?"save":path==="user"?"author":path==="ask"&&Object.hasOwn(modes,arg)?arg:"recommend";
-   const detail=["post","article","question"].includes(path);
-   const mobile=div(root,"qMobile");btn(mobile,"消息",chat);nav(mobile,"轻问","ask","qOn");nav(mobile,"通知","notifications","qNotice");nav(mobile,"我的","ask/mine");
-   Light.badge();
-   const info=div(main,"qCard","正在加载…");
-   try{
-    const req={mode,id:detail?Number(arg):undefined,author:path==="user"?arg:undefined,q:search.value};
-    if(detail&&!Number.isSafeInteger(req.id))throw Error("链接无效");
-    const data=await call("read",req);
-    if(rev!==version)return;
-    can=data.formal;if(create)create.disabled=!can;
-    info.remove();
+
+ const composer=Light.composer({...ctx,call,ai,goto,eligible,types,nav,heading,takeSeed});
+ const glyph={recommend:"compass",new:"clock",hot:"trend",following:"heart",unanswered:"help",
+  question:"chat",article:"paper",moment:"face",poll:"poll",mine:"edit",save:"star",watch:"bell",view:"clock"};
+ function topBar(path,arg,mode){
+    const top=div(root,"qTop"),bar=div(top,"qBar");
+    visual(nav(bar,"轻聊","chat","qBrand"),"logo");
+    const active=path==="ask"||path==="search"||["post","article","question"].includes(path);
+    nav(bar,"消息","chat","deskNav");
+    nav(bar,"轻问","ask","deskNav"+(active?" current":""));
+    const form=el(bar,"form","qSearch");
+    visual(form,"search");
+    const search=el(form,"input");search.type="search";search.placeholder=matchMedia("(max-width:760px)").matches?"搜索轻问":"搜索内容、话题或用户";
+    search.maxLength=100;search.setAttribute("aria-label",search.placeholder);
+    if(path==="search")try{search.value=decodeURIComponent(arg||"").slice(0,100)}catch{}
+    form.onsubmit=e=>{e.preventDefault();const q=search.value.trim();if(q)goto("search/"+encodeURIComponent(q));else search.focus()};
+    const theme=btn(bar,"",()=>{toggle();drawTheme()},"topIcon");
+    function drawTheme(){
+      const dark=document.body.classList.contains("dark");
+      theme.replaceChildren();visual(tag(theme,dark?"切换浅色":"切换深色"),dark?"sun":"moon")
+    }
+    drawTheme();
+    if(user()){
+      if(!user().is_anonymous){
+        visual(tag(nav(bar,"","notifications","qNotice topIcon qDesk"+(path==="notifications"?" current":"")),"通知"),"bell");
+        visual(nav(bar,"发布","write","qPrimary writeBtn"),"plus");
+      }
+      const meLink=tag(nav(bar,"","me","topMe"),"我的主页");ctx.av(meLink,user().id);
+    }else btn(bar,"登录",()=>loginNow(),"qPrimary");
+    const mobile=div(root,"qMobile");
+    const mine=["me","settings","favorites","drafts"].includes(path)||["mine","view","watch","save"].includes(mode);
+    for(const [label,icon,h,on] of [["消息","chat","chat",false],["轻问","compass","ask",active&&!mine],
+      ...(user()?[["通知","bell","notifications",path==="notifications"],["我的","user","me",mine]]:[])]){
+      const a=visual(nav(mobile,label,h,(on?"active ":"")+(icon==="bell"?"qNotice":"")),icon);
+      if(on)a.setAttribute("aria-current","page");
+    }
+    Light.badge();return search
+ }
+ function sidebars(left,side,mode,path,data){
     for(const k of ["recommend","new","hot","following","unanswered","question","article","moment","poll","mine","save","watch","view"]){
       if(!can&&["following","mine","save","watch","view"].includes(k))continue;
-      if(k==="question"||k==="mine")div(left,"qOver",k==="mine"?"个人空间":"内容分类");
-      nav(left,modes[k],"ask/"+k,(hash==="ask"&&k==="recommend")||hash==="ask/"+k?"qOn":"")
+      if(k==="question"||k==="mine")div(left,"qOver",k==="mine"?"我的空间":"内容分类");
+      const active=["ask","favorites"].includes(path)&&mode===k;
+      const a=visual(nav(left,modes[k],"ask/"+k,active?"qOn":""),glyph[k]);
+      if(active)a.setAttribute("aria-current","page");
     }
-    if(can)nav(left,"通知中心","notifications");
+    if(can)visual(nav(left,"草稿箱","drafts"),"paper");
     const active=left.querySelector(".qOn");
     if(active&&matchMedia("(max-width:760px)").matches)
       left.scrollLeft=active.getBoundingClientRect().left-left.getBoundingClientRect().left-(left.clientWidth-active.offsetWidth)/2;
     const topBox=div(side,"qCard");
-    el(topBox,"h3","",can?"创作中心":"欢迎来到轻问");
     if(can){
+      el(topBox,"h3","","创作中心");
       const actions=div(topBox,"qCreate");
-      for(const k of ["question","article","moment","poll"])btn(actions,types[k],()=>compose(k),"qOn")
+      for(const k of ["question","article","moment","poll"])visual(nav(actions,types[k],"write/"+k),glyph[k]);
+      nav(topBox,"查看我的草稿","drafts","draftShortcut")
+    }else {
+      el(topBox,"h3","","欢迎来到轻问");
+      div(topBox,"qInfo","浏览公开讨论与经验分享，登录正式账号后可以参与创作。");
+      if(!user())btn(topBox,"登录轻聊",()=>loginNow(),"qPrimary")
     }
-    else div(topBox,"qInfo","浏览公开讨论与经验分享，登录正式账号后可以参与创作。");
-    const hot=div(side,"qCard");el(hot,"h3","","热门讨论");
-    call("read",{mode:"hot"}).then(r=>{
-      if(!r.rows.length)div(hot,"qInfo","有新内容后，热门问题和话题会显示在这里。");
+    if(path==="notifications"||!matchMedia("(min-width:981px)").matches)return;
+    const hot=div(side,"qCard");visual(el(hot,"h3","rankHeading","热门讨论"),"trend");
+    const trends=mode==="hot"?Promise.resolve(data):call("read",{mode:"hot"});
+    trends.then(r=>{
+      if(!hot.isConnected)return;
+      if(!r.rows.length)div(hot,"qInfo","暂无公开讨论");
       r.rows.slice(0,6).forEach((x,i)=>{const b=nav(hot,heading(x),"post/"+x.id,"qRank");b.prepend(Object.assign(document.createElement("b"),{textContent:i+1}))});
-      const tags=new Set(r.rows.flatMap(x=>x.tags.split(/[\s,#，]+/)).filter(Boolean));if(tags.size){const d=div(hot,"qTags");for(const t of [...tags].slice(0,10))nav(d,"# "+t,"search/"+encodeURIComponent(t))}
-    }).catch(()=>{});
-    if(path==="notifications"){await notices(main);return}
-    let rows=data.rows;
-    if(detail){
-      const x=rows.find(z=>z.id===req.id);if(!x)throw Error("内容不存在或暂不可见");
-      const menu=div(main,"qTabs");nav(menu,"← 轻问首页","ask");
-      if(x.parent)nav(menu,"查看上文","post/"+x.parent);
-      btn(menu,"专注阅读",()=>grid.classList.toggle("qFocus"));
-      card(main,x,true);
-      const heads=[...main.querySelectorAll(".md :is(h1,h2,h3)")];
-      if(heads.length>1){
-        const contents=el(main,"details","qCard");el(contents,"summary","","目录 · "+heads.length);
-        for(const heading of heads)btn(contents,heading.textContent,()=>heading.scrollIntoView({behavior:"smooth"}),"qRank");
-        menu.after(contents)
-      }
-      if(can)call("mark",{id:x.id,action:"view"}).catch(()=>{});
-      const controls=div(main,"qTabs"),list=div(main,"");
-      const draw=sort=>{
-       list.replaceChildren();
-       const children=rows.filter(v=>v.parent===x.id);
-       children.sort((a,b)=>Number(b.id===x.accepted)-Number(a.id===x.accepted)||(sort?b.likes-a.likes:b.id-a.id));
-       for(const c of children){
-        card(list,c,true,x);
-        for(const reply of rows.filter(v=>v.parent===c.id)){const d=div(list,"");d.style.marginLeft="22px";card(d,reply,false,c)}
+      const tags=new Set(r.rows.flatMap(x=>(x.tags||"").split(/[\s,#，]+/)).filter(Boolean));if(tags.size){const d=div(hot,"qTags");for(const t of [...tags].slice(0,10))nav(d,"# "+t,"search/"+encodeURIComponent(t))}
+    }).catch(()=>hot.remove())
+ }
+ // Only page position & cursors live in memory. Never persist chat or search results here.
+ const pages=new Map();
+ let previousKey;
+ let lastHash="";
+ function pageState(hash){
+   const key=history.state?.lightId || crypto.randomUUID();
+   if(!history.state?.lightId)history.replaceState({...history.state,lightId:key,lightFrom:lastHash||""},"");
+   if(previousKey && pages.has(previousKey))pages.get(previousKey).scroll=root.scrollTop;
+   previousKey=key;lastHash=hash;
+   if(!pages.has(key))pages.set(key,{scroll:0,batches:1,latest:false});
+   if(pages.size>50)pages.delete(pages.keys().next().value);
+   return pages.get(key)
+ }
+ const privateModes=["following","mine","watch","save","view"];
+ async function route(keep=false){
+   const rev=++version,hash=location.hash.slice(1)||"chat";
+   const [path,arg,extra]=hash.split("/");
+   const state=pageState(hash),current=()=>rev===version && hash===(location.hash.slice(1)||"chat");
+   const pos=state.scroll;
+   root.replaceChildren();root.scrollTop=0;
+   if(!["ask","search","user","post","article","question","favorites","notifications","me","settings","write","drafts"].includes(path)){
+     root.hidden=true;document.body.classList.remove("reading");
+     if(path!=="room"){
+       document.title="轻聊";
+       if(user()&&path==="contacts")tab("联系人");
+       if(user())requestAnimationFrame(ctx.seen)
+     }
+     return
+   }
+   document.body.classList.add("reading");root.hidden=false;close();
+   const home=path==="user"||path==="me", writing=path==="write"||path==="drafts";
+   const mode=path==="favorites"?"save":home?"author":path==="ask"&&Object.hasOwn(modes,arg)?arg:"recommend";
+   const detail=["post","article","question"].includes(path);
+   const search=topBar(path,arg,mode);
+   const grid=div(root,"qGrid"+(home?" homeGrid":writing?" writeGrid":path==="settings"?" settingsGrid":""));
+   const special=home||writing||path==="settings";
+   const left=!special&&div(grid,"qNav"),main=home?grid:div(grid,"qFeed"),side=!special&&div(grid,"qExtra");
+   const backLabel=()=>visual(btn(main,"返回",()=>Light.back("ask"),"backLink"),"back");
+   const restore=()=>{if(current())root.scrollTop=pos};
+   document.title=({notifications:"通知",settings:"资料与账号",write:"发布",drafts:"草稿箱",search:"搜索",me:"我的主页",user:"个人主页"}[path]||modes[mode])+" · 轻聊";
+   let info;
+   try{
+     if((!user() && (["me","settings","notifications"].includes(path)||writing||privateModes.includes(mode))) ||
+       user()?.is_anonymous && (writing||privateModes.includes(mode)||path==="notifications")){
+       const box=div(main,"qCard emptyBox");
+       el(box,"h2","",user()?"游客暂不能使用此功能":"登录后查看");
+       if(!user())btn(box,"登录轻聊",()=>loginNow(),"qPrimary");
+       else nav(box,"账号设置","settings","sub");
+       nav(box,"浏览轻问","ask","sub");return
+     }
+     if(path==="settings"){
+       backLabel();el(main,"h1","sectionHeading","资料与账号");
+       ctx.editProfile(div(main,"qCard profileEditor stack"));restore();return
+     }
+     if(path==="search"&&!search.value.trim()){
+       el(main,"h2","qCard","请在上方输入搜索内容");search.focus();return
+     }
+     info=div(main,"qCard loadingPage","正在加载…");info.setAttribute("role","status");
+     const id=path==="me"?user().id:arg;
+     if(home&&!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))throw Error("主页链接无效");
+     const req={mode,id:detail?Number(arg):undefined,author:home?id:undefined,q:search.value.trim()};
+     if(detail&&(!Number.isSafeInteger(req.id)||req.id<1))throw Error("链接无效");
+     let failed=false;
+     const data=await call("read",writing||path==="notifications"?{mode:"author"}:req).catch(e=>{
+       if(!home||!ctx.people()[id])throw e;
+       failed=true;return {formal:false,rows:[]}
+     });
+     if(!current())return;
+     can=!!data.formal;info.remove();
+     if(home){
+       const profile=Light.home({ctx,nav,call,card,visual,goto,image,loginNow,route,current});
+       await profile.render(grid,{id,own:user()?.id===id,personal:path==="me",section:path==="me"?arg:extra,
+         req,data,formal:can,failed,batches:state.batches,remember:n=>state.batches=n});
+       restore();return
+     }
+     if(writing){
+       if(!can)throw Error("当前账号暂时无法发布内容");
+       await composer.render(main,path,arg,extra);
+       if(pos)restore();return
+     }
+     sidebars(left,side,mode,path,data);
+     if(path==="notifications"){el(main,"h1","sectionHeading","通知中心");await notices(main);restore();return}
+     const rows=data.rows;
+     let offset=rows.length,more=rows.length===(detail?150:20),batches=1;
+     const ids=new Set(rows.map(x=>x.id));
+     async function advance(){
+       const batch=(await call("read",{...req,offset})).rows;
+       if(!current())return [];
+       offset+=batch.length;more=batch.length===(detail?150:20);
+       const fresh=batch.filter(x=>!ids.has(x.id));fresh.forEach(x=>ids.add(x.id));
+       rows.push(...fresh);state.batches=++batches;return fresh
+     }
+     const restoreBatches=state.batches;
+     while(more&&batches<restoreBatches&&current())await advance();
+     if(!current())return;
+     function loadButton(label,draw){
+       if(!more)return;
+       const b=btn(main,label,async()=>{
+         b.disabled=true;b.textContent="加载中…";
+         try{const fresh=await advance();if(current())draw(fresh);if(!more)b.remove()}
+         finally{b.disabled=false;b.textContent=label}
+       },"loadMore sub")
+     }
+     if(detail){
+       const x=rows.find(z=>z.id===req.id);if(!x)throw Error("内容不存在或暂不可见");
+       document.title=heading(x).slice(0,48)+" · 轻问";
+       const menu=div(main,"qTabs");visual(btn(menu,"返回",()=>Light.back("ask")),"back");
+       if(x.parent)nav(menu,"查看上文","post/"+x.parent);
+       const focus=btn(menu,"专注阅读",()=>{
+         state.focus=grid.classList.toggle("qFocus");
+         focus.textContent=state.focus?"退出专注":"专注阅读"
+       });
+       if(state.focus){grid.classList.add("qFocus");focus.textContent="退出专注"}
+       card(main,x,true);
+       const heads=[...main.querySelectorAll(".md :is(h1,h2,h3)")];
+       if(heads.length>1){
+         const contents=el(main,"details","qCard");el(contents,"summary","","目录 · "+heads.length);
+         for(const heading of heads)btn(contents,heading.textContent,()=>heading.scrollIntoView({behavior:"smooth"}),"qRank");
+         menu.after(contents)
        }
-       if(!children.length)div(list,"qCard","还没有回复，来分享你的想法吧。")
-      };
-      btn(controls,"热门回复",()=>draw(true));btn(controls,"最新回复",()=>draw(false));draw(true);
-      if(rows.length===150)btn(main,"加载更多回复",async()=>{rows.push(...(await call("read",{...req,offset:rows.length})).rows);draw(true)});
-    }else{
-      if(path==="user"&&rows.length){
-        const x=rows[0],p=div(main,"qCard");
-        el(p,"h2","",x.nick||"已注销用户");div(p,"qInfo","#"+x.handle+" · "+(x.bio||"暂无简介"));
-        if(can&&arg!==user().id){
-          const profileActions=div(p,"qTools");
-          btn(profileActions,x.following?"已关注":"＋ 关注",async()=>{await call("follow",{author:arg});route(true)},"qOn");
-          btn(profileActions,"发消息",async()=>{const id=await rpc("dm",{target:arg});chat();await enter(id)})
-        }
-      }
+       if(can&&!state.recorded){state.recorded=true;call("mark",{id:x.id,action:"view"}).catch(()=>{})}
+       const controls=div(main,"qTabs replyTabs"),list=div(main,"replyList");
+       const draw=()=>{
+         list.replaceChildren();
+         [...controls.children].forEach((b,i)=>b.classList.toggle("qOn",Boolean(i)===state.latest));
+         const children=rows.filter(v=>v.parent===x.id);
+         children.sort((a,b)=>Number(b.id===x.accepted)-Number(a.id===x.accepted)||(state.latest?b.id-a.id:b.likes-a.likes));
+         for(const c of children){
+          card(list,c,true,x);
+          for(const reply of rows.filter(v=>v.parent===c.id)){const d=div(list,"nestedReply");card(d,reply,false,c)}
+         }
+         if(!children.length)div(list,"qCard emptyBox","还没有回复")
+       };
+       btn(controls,"热门回复",()=>{state.latest=false;draw()});btn(controls,"最新回复",()=>{state.latest=true;draw()});draw();
+       loadButton("加载更多回复",draw);
+     }else{
+       if(path==="search"){
+         const names=new Map();
+         for(const x of rows)if(x.author && !x.ai && x.nick?.toLowerCase().includes(req.q.toLowerCase()))names.set(x.author,x.nick);
+         if(user())for(const y of Object.values(ctx.people()))if([y.nick,y.handle].some(v=>v?.toLowerCase().includes(req.q.replace(/^#/,"").toLowerCase())))names.set(y.id,y.nick);
+         if(names.size){
+           const group=div(main,"qCard qResults");el(group,"h3","","相关用户");
+           for(const [id,nick] of [...names].slice(0,8))visual(nav(group,nick,"user/"+id,"sub"),"user")
+         }
+       }
       if(path==="search"&&user()&&req.q){
        const find=div(main,"qCard qResults");el(find,"h3","","聊天与文件");
-       for(const person of Object.values(ctx.people()).filter(y=>y.id!==user().id&&[y.nick,y.handle].some(v=>v?.includes(req.q))).slice(0,5))
-         btn(find,"私聊 · "+person.nick,async()=>{const rid=await rpc("dm",{target:person.id});chat();await enter(rid)},"qRank");
+
        const hits=await get(api.from("ch_posts").select("id,room,body,filename").eq("recalled",false).or("body.ilike."+JSON.stringify("*"+req.q+"*")+",filename.ilike."+JSON.stringify("*"+req.q+"*")).order("id",{ascending:false}).limit(8)).catch(()=>[]);
+       if(!current())return;
        for(const r of rooms().filter(x=>title(x).includes(req.q)).slice(0,5))btn(find,title(r),async()=>{chat();await enter(r.id)});
        for(const v of hits)btn(find,(v.filename||v.body).slice(0,28),async()=>{chat();await go(v.room,v.id)},"qRank");
-       if(find.children.length===1)div(find,"qInfo","暂无相关消息")
+       if(find.children.length===1)find.remove()
       }
       if(mode==="save"&&user()){
         const group=el(main,"details","qCard"),stars=ctx.stars();el(group,"summary","","聊天收藏 · 本设备 "+stars.length+" 条");
         for(const star of stars)btn(group,star.label,async()=>{chat();await go(star.room,star.id)},"qRank")
       }
-      const strip=div(main,"qTabs");el(strip,"h2","grow",path==="search"?"搜索结果":modes[mode]||"公开内容");btn(strip,"刷新",()=>route());
-      if(!rows.length){
-        const empty=div(main,"qCard");el(empty,"h3","",path==="search"?"没有找到相关内容":"这里还没有内容");
-        if(can)btn(empty,"发起一个问题",()=>compose("question"),"qPrimary");else {
-          div(empty,"qInfo","使用正式账号登录后，可以发起提问、写文章、分享动态或创建投票。");
-          if(!user())btn(empty,"注册并参与",()=>{chat();login("注册")},"qOn")
-        }
-      }
-      const list=div(main,"");for(const x of rows)card(list,x);
-      if(rows.length===20){const more=btn(main,"加载更多",async()=>{more.disabled=true;try{const batch=(await call("read",{...req,offset:rows.length})).rows;for(const x of batch)card(list,x);rows.push(...batch);if(batch.length<20)more.remove()}finally{more.disabled=false}},"qOn")}
-    }
-    root.scrollTop=pos;
-   }catch(e){info.remove();div(main,"qCard",e.message);nav(main,"返回首页","ask")}
+       const strip=div(main,"qTabs feedHeading");
+       el(strip,"h2","grow",path==="search"?"搜索结果":modes[mode]||"公开内容");
+       visual(btn(strip,"刷新",()=>{state.batches=1;root.scrollTop=0;route()}),"refresh");
+       if(!rows.length){
+         const empty=div(main,"qCard emptyBox");visual(div(empty,"emptyPic"),"paper");
+         el(empty,"h3","",path==="search"?"没有找到相关内容":"这里还没有内容");
+         if(can)nav(empty,"去创作","write","qPrimary");
+         else if(!user())btn(empty,"登录后参与",()=>loginNow(),"qOn")
+       }
+       const list=div(main,"feedList");for(const x of rows)card(list,x);
+       loadButton("加载更多",batch=>{for(const x of batch)card(list,x)})
+     }
+     restore();
+   }catch(e){
+     if(!current())return;
+     info?.remove();
+     const box=div(main,"qCard emptyBox");
+     div(box,"",e.message);btn(box,"重试",()=>route(true),"qOn");nav(box,"返回轻问","ask","sub")
+   }
  }
  Light.route=route;window.addEventListener("hashchange",()=>route());
 };
