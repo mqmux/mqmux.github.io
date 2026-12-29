@@ -64,9 +64,14 @@ Light.home = ({ctx, nav, call, card, visual, goto, image, loginNow, route, curre
         },first.following?"sub":"qPrimary");
         visual(follow,first.following?"check":"plus");
       }
-      if(user() && (formal || person))visual(btn(acts,"发消息",async()=>{
-        const r=await rpc("dm",{target:id});Light.chat();await enter(r);
-      },"sub"),"chat");
+      if(user() && (formal || person)){
+        const send=btn(acts,"发消息",async()=>{
+          send.disabled=true;send.lastChild.textContent="连接中…";
+          try{await enter(rpc("dm",{target:id}))}
+          finally{send.disabled=false;send.lastChild.textContent="发消息"}
+        },"sub");
+        visual(send,"chat");
+      }
       if(!user() && first)btn(acts,"登录后关注",loginNow,"qPrimary");
     }
     const feed=div(grid,"homeFeed qFeed"),side=div(grid,"homeSide");
@@ -122,14 +127,17 @@ Light.home = ({ctx, nav, call, card, visual, goto, image, loginNow, route, curre
       summary.replaceChildren();
       el(summary,"h3","",more?"已加载内容概览":"公开内容概览");
       const stat=div(summary,"homeMetrics");
+      const totals=[];
       compactStats.replaceChildren();
       if(more)el(compactStats,"span","","已加载 "+rows.length+" 条公开内容");
       for(const [label,n] of [["发布",rows.length],["获赞",rows.reduce((a,x)=>a+x.likes,0)],["收到回复",rows.reduce((a,x)=>a+x.replies,0)]]){
         if(!more){
           const one=div(compactStats,"");
-          el(one,"b","",n);el(one,"span","",label);
+          const compact=el(one,"b","",n);el(one,"span","",label);
+          if(label==="获赞")totals.push(compact);
         }
-        const m=div(stat,"");el(m,"b","",n);div(m,"",label)
+        const m=div(stat,""),value=el(m,"b","",n);div(m,"",label);
+        if(label==="获赞")totals.push(value)
       }
       const tags=new Map();
       for(const x of rows)for(const t of new Set((x.tags||"").split(/[\s,#，]+/).filter(Boolean)))tags.set(t,(tags.get(t)||0)+1);
@@ -141,7 +149,10 @@ Light.home = ({ctx, nav, call, card, visual, goto, image, loginNow, route, curre
       }
       const items=filtered();
       list.replaceChildren();tail.replaceChildren();
-      for(const x of items)card(list,x);
+      function updateLikes({likeDelta}){
+        if(likeDelta)for(const node of totals)node.textContent=Math.max(0,Number(node.textContent)+likeDelta);
+      }
+      for(const x of items)card(list,x,false,null,updateLikes);
       if(!items.length){
         const box=div(list,"qCard emptyBox");
         visual(div(box,"emptyPic"),"paper");

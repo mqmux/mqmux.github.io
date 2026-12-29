@@ -113,7 +113,30 @@ Light.ask=ctx=>{
    });
    if(!voted&&!end&&can)btn(list,"提交投票",async()=>{const value=[...list.querySelectorAll(":checked")].map(n=>n.value).join(",");if(!value)return toast("请先选择");await call("mark",{action:"vote",id:x.id,value});route(true)},"qOn")
  }
- function card(p,x,detail=false,parent){
+ // A pagination redraw can recreate a card while its toggle is in flight.
+ const feedback=new WeakMap();
+ async function toggleMark(x,key){
+   const ui=feedback.get(x);
+   if(ui.pending||!eligible())return;
+   ui.pending=true;ui.draw();
+   try{
+     await call("mark",{id:x.id,action:key});
+     const hadLike="like" in x.mine, hadSave="save" in x.mine;
+     if(key in x.mine)delete x.mine[key];
+     else {
+       if(key==="like")delete x.mine.down;
+       if(key==="down")delete x.mine.like;
+       x.mine[key]="";
+     }
+     const likes=Number("like" in x.mine)-Number(hadLike);
+     x.likes=Math.max(0,Number(x.likes||0)+likes);
+     x.saves=Math.max(0,Number(x.saves||0)+Number("save" in x.mine)-Number(hadSave));
+     ui.changed?.(key,likes);
+   }finally{
+     ui.pending=false;ui.draw();
+   }
+ }
+ function card(p,x,detail=false,parent,onMark){
   const box=div(p,"qCard"),h=div(box,"qHead"),id=x.id,mine=x.author&&x.author===user()?.id;
   const by=x.ai?"✦ 小沐 · AI":x.nick||"已注销用户";
   const href=x.author&&!x.ai?(mine?"me":"user/"+x.author):null;
@@ -135,29 +158,37 @@ Light.ask=ctx=>{
   if(x.kind==="poll")poll(box,x);
   if(x.tags){const tags=div(box,"qTags");for(const tag of x.tags.split(/[\s,#，]+/).filter(Boolean).slice(0,8))nav(tags,"# "+tag,"search/"+encodeURIComponent(tag))}
   const bar=div(box,"qTools qFeedback");
+  const ui=feedback.get(x)||{}, buttons=[];
+  feedback.set(x,ui);
+  ui.changed=(key,likeDelta)=>{if(box.isConnected)onMark?.({key,item:x,box,likeDelta})};
+  ui.draw=()=>{for(const draw of buttons)draw()};
   function mark(k,label,ic,desc,section=bar){
-    const b=btn(section,label,async()=>{
-      if(!eligible())return;
-      b.disabled=true;
-      try{await call("mark",{id,action:k});if(box.isConnected)await route(true)}
-      finally{b.disabled=false}
-    },k in x.mine?"qOn":"");
-    b.setAttribute("aria-pressed",String(k in x.mine));
+    const b=btn(section,"",()=>toggleMark(x,k));
     if(ic)visual(b,ic);
-    if(desc)tag(b,(k in x.mine?"取消":"")+desc)
+    const text=document.createTextNode("");
+    b.append(text);
+    const draw=()=>{
+      const active=k in x.mine;
+      text.data=label(active);
+      b.classList.toggle("qOn",active);
+      b.setAttribute("aria-pressed",String(active));
+      b.setAttribute("aria-disabled",String(!!ui.pending));
+      tag(b,(active?"取消":"")+desc);
+    };
+    buttons.push(draw);draw()
   }
-  mark("like",x.likes||"赞同","thumb","赞同");
-  mark("down","","down","反对");
+  mark("like",()=>x.likes||"赞同","thumb","赞同");
+  mark("down",()=>"","down","反对");
   const count=(x.kind==="question"?"回答":"评论")+(x.replies?" "+x.replies:"");
   const comments=detail&&!parent?btn(bar,count,()=>root.querySelector(".replyTabs")?.scrollIntoView({block:"start",behavior:"smooth"})):nav(bar,count,"post/"+id);
   visual(comments,"chat");
-  mark("save",x.saves||("save" in x.mine?"已收藏":"收藏"),"bookmark","收藏");
+  mark("save",active=>x.saves||(active?"已收藏":"收藏"),"bookmark","收藏");
   visual(btn(bar,"分享",()=>share(x)),"share");
   if(can&&detail&&!x.locked){
     const actions=div(box,"qTools qRespond");
     if(x.kind==="question"){
-      btn(actions,"写回答",()=>compose("answer",x),"qPrimary");mark("watch",("watch" in x.mine?"已关注":"关注问题"),"bell","关注问题",actions);
-      btn(actions,"临时讨论群",async()=>{const id=await call("discussion",{id:x.id});chat();await enter(id)},"")
+      btn(actions,"写回答",()=>compose("answer",x),"qPrimary");mark("watch",active=>active?"已关注":"关注问题","bell","关注问题",actions);
+      btn(actions,"临时讨论群",()=>enter(call("discussion",{id:x.id})),"")
     }
     btn(actions,x.kind==="question"?"写评论":"回复",()=>compose("comment",x),x.kind==="question"?"":"qOn");
     if(parent?.author===user()?.id&&x.kind==="answer")btn(actions,"采纳",async()=>{await call("accept",{id:parent.id,answer:id});route(true)});
@@ -216,6 +247,8 @@ Light.ask=ctx=>{
   question:"chat",article:"paper",moment:"face",poll:"poll",mine:"edit",save:"star",watch:"bell",view:"clock"};
  function topBar(path,arg,mode){
     const top=div(root,"qTop"),bar=div(top,"qBar");
+    const editing=path==="write"&&!!arg&&user()&&!user().is_anonymous;
+    if(editing)top.classList.add("writerTop");
     visual(nav(bar,"轻聊","chat","qBrand"),"logo");
     const active=path==="ask"||path==="search"||["post","article","question"].includes(path);
     nav(bar,"消息","chat","deskNav");
@@ -235,18 +268,34 @@ Light.ask=ctx=>{
     if(user()){
       if(!user().is_anonymous){
         visual(tag(nav(bar,"","notifications","qNotice topIcon qDesk"+(path==="notifications"?" current":"")),"通知"),"bell");
-        visual(nav(bar,"发布","write","qPrimary writeBtn"),"plus");
+        if(path!=="write"&&path!=="drafts")visual(nav(bar,"发布","write","qPrimary writeBtn"),"plus");
       }
       const meLink=tag(nav(bar,"","me","topMe"),"我的主页");ctx.av(meLink,user().id);
     }else btn(bar,"登录",()=>loginNow(),"qPrimary");
+    if(editing){Light.badge();return search}
     const mobile=div(root,"qMobile");
     const mine=["me","settings","favorites","drafts"].includes(path)||["mine","view","watch","save"].includes(mode);
     for(const [label,icon,h,on] of [["消息","chat","chat",false],["轻问","compass","ask",active&&!mine],
-      ...(user()?[["通知","bell","notifications",path==="notifications"],["我的","user","me",mine]]:[])]){
+      ...(user()&&!user().is_anonymous?[["通知","bell","notifications",path==="notifications"]]:[]),
+      ...(user()?[["我的","user","me",mine]]:[])]){
       const a=visual(nav(mobile,label,h,(on?"active ":"")+(icon==="bell"?"qNotice":"")),icon);
       if(on)a.setAttribute("aria-current","page");
     }
     Light.badge();return search
+ }
+ function bindPublish(main,kind){
+   const bar=root.querySelector(".writerTop .qBar");
+   const submit=main.querySelector(".cwFooter .qPrimary");
+   if(!bar||!submit)return;
+   const action=btn(bar,"",()=>submit.click(),"qPrimary writeBtn");
+   const label={article:"发布文章",question:"发布提问",poll:"发布投票",moment:"发布动态"}[kind];
+   const update=()=>{
+     action.disabled=submit.disabled;
+     action.textContent=label&&submit.textContent==="发布"?label:submit.textContent;
+   };
+   // Keep the schedule and submission states identical at both entry points.
+   new MutationObserver(update).observe(submit,{childList:true,attributeFilter:["disabled"]});
+   update();
  }
  function sidebars(left,side,mode,path,data){
     for(const k of ["recommend","new","hot","following","unanswered","question","article","moment","poll","mine","save","watch","view"]){
@@ -335,6 +384,10 @@ Light.ask=ctx=>{
        backLabel();el(main,"h1","sectionHeading","资料与账号");
        ctx.editProfile(div(main,"qCard profileEditor stack"));restore();return
      }
+     if(path==="drafts"){
+       await composer.render(main,path,arg,extra);
+       restore();return
+     }
      if(path==="search"&&!search.value.trim()){
        el(main,"h2","qCard","请在上方输入搜索内容");search.focus();return
      }
@@ -345,6 +398,7 @@ Light.ask=ctx=>{
      if(detail&&(!Number.isSafeInteger(req.id)||req.id<1))throw Error("链接无效");
      let failed=false;
      const data=await call("read",writing||path==="notifications"?{mode:"author"}:req).catch(e=>{
+       if(writing)return {formal:false,rows:[]};
        if(!home||!ctx.people()[id])throw e;
        failed=true;return {formal:false,rows:[]}
      });
@@ -357,8 +411,9 @@ Light.ask=ctx=>{
        restore();return
      }
      if(writing){
-       if(!can)throw Error("当前账号暂时无法发布内容");
-       await composer.render(main,path,arg,extra);
+       await composer.render(main,path,arg,extra,{localOnly:!can});
+       if(!current())return;
+       bindPublish(main,arg);
        if(pos)restore();return
      }
      sidebars(left,side,mode,path,data);
@@ -431,25 +486,36 @@ Light.ask=ctx=>{
 
        const hits=await get(api.from("ch_posts").select("id,room,body,filename").eq("recalled",false).or("body.ilike."+JSON.stringify("*"+req.q+"*")+",filename.ilike."+JSON.stringify("*"+req.q+"*")).order("id",{ascending:false}).limit(8)).catch(()=>[]);
        if(!current())return;
-       for(const r of rooms().filter(x=>title(x).includes(req.q)).slice(0,5))btn(find,title(r),async()=>{chat();await enter(r.id)});
-       for(const v of hits)btn(find,(v.filename||v.body).slice(0,28),async()=>{chat();await go(v.room,v.id)},"qRank");
+       for(const r of rooms().filter(x=>title(x).includes(req.q)).slice(0,5))btn(find,title(r),()=>enter(r.id));
+       for(const v of hits)btn(find,(v.filename||v.body).slice(0,28),()=>go(v.room,v.id),"qRank");
        if(find.children.length===1)find.remove()
       }
       if(mode==="save"&&user()){
         const group=el(main,"details","qCard"),stars=ctx.stars();el(group,"summary","","聊天收藏 · 本设备 "+stars.length+" 条");
-        for(const star of stars)btn(group,star.label,async()=>{chat();await go(star.room,star.id)},"qRank")
+        for(const star of stars)btn(group,star.label,()=>go(star.room,star.id),"qRank")
       }
        const strip=div(main,"qTabs feedHeading");
        el(strip,"h2","grow",path==="search"?"搜索结果":modes[mode]||"公开内容");
        visual(btn(strip,"刷新",()=>{state.batches=1;root.scrollTop=0;route()}),"refresh");
-       if(!rows.length){
+       function showEmpty(){
          const empty=div(main,"qCard emptyBox");visual(div(empty,"emptyPic"),"paper");
          el(empty,"h3","",path==="search"?"没有找到相关内容":"这里还没有内容");
          if(can)nav(empty,"去创作","write","qPrimary");
          else if(!user())btn(empty,"登录后参与",()=>loginNow(),"qOn")
        }
-       const list=div(main,"feedList");for(const x of rows)card(list,x);
-       loadButton("加载更多",batch=>{for(const x of batch)card(list,x)})
+       if(!rows.length)showEmpty();
+       const list=div(main,"feedList");
+       function changed({key,item:x,box}){
+         if(!current()||mode!=="save"||key!=="save"||key in x.mine)return;
+         box.remove();ids.delete(x.id);
+         const index=rows.indexOf(x);
+         if(index>=0)rows.splice(index,1);
+         offset=Math.max(0,offset-1);
+         if(!rows.length&&!more)showEmpty();
+       }
+       function append(batch){for(const x of batch)card(list,x,false,null,changed)}
+       append(rows);
+       loadButton("加载更多",batch=>{append(batch);if(!rows.length&&!more)showEmpty()})
      }
      restore();
    }catch(e){

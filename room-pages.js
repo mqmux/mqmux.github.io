@@ -219,7 +219,7 @@ Light.roomPages = ctx => {
           if(!rows.length)return empty(results,"search","没有找到匹配的记录","试试缩短关键词或切换搜索范围。");
           div(results,"hint",rows.length===50?"显示最近 50 条匹配记录":"找到 "+rows.length+" 条记录");
           for(const x of rows){
-            const hit=btn(results,"",()=>{saved.scroll=root.scrollTop;chat();return go(r.id,x.id)},"rpHit");
+            const hit=btn(results,"",()=>{saved.scroll=root.scrollTop;return go(r.id,x.id)},"rpHit");
             el(hit,"span","hint",(!x.sender&&x.guest_post?"游客":nick(x.sender))+" · "+date(x.sent));
             const text=x[kind]||"", found=text.toLowerCase().indexOf(v.toLowerCase());
             const part=el(hit,"span","rpExcerpt");

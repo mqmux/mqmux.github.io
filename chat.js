@@ -528,7 +528,7 @@ function nav() {
       },tab===t?"on":"")
     }
     btn(p,"轻问",()=>location.hash="ask","","search");
-    btn(p,"通知",()=>location.hash="notifications","","bell").id="askBell";
+    if(!me.is_anonymous)btn(p,"通知",()=>location.hash="notifications","","bell").id="askBell";
     Light.badge?.();
     div(p, "grow");
     btn(p, "外观", toggle, "", "moon");
@@ -705,14 +705,32 @@ function nav() {
  header()
  }
  const pendingDrafts = new Map();
-  async function openRoom(id, enter = true) {
+  let navigation = 0, historyView = null;
+  const inChat = () => /^(#(chat|contacts)?)?$/.test(location.hash);
+  function revealChat() {
+    if (document.body.classList.contains("roomReading")) roomPages.chat();
+    else if (!inChat()) Light.chat();
+  }
+  window.addEventListener("hashchange", () => {
+    ++navigation;
+    if (!inChat() && historyView?.pending) {
+      ++revision;
+      historyView = { anchor: historyView.anchor };
+    }
+  });
+  async function openRoom(id, enter = true, target = null) {
     if (busy || recording) return toast("请先完成当前操作");
+    ++navigation;
     close();
     hideMention();railOpen(false);if (enter) app.classList.add("inside");
     app.classList.remove("noRoom");
     if (completed(id))mode="已完成";
-    if (room === id&&channel) { sidebar();return bottom(); }
-    $("newer").onclick = bottom;
+    if (room === id&&channel) {
+      sidebar();
+      return target ? locate(target) : latest();
+    }
+    historyView = null;
+    $("newer").hidden = true;
     if (room) {
       if (mine(room) && (file || reply || schedule || ttl))
         pendingDrafts.set(room, { file, reply, schedule, ttl });
@@ -745,7 +763,7 @@ function nav() {
     watchCards.disconnect();
     stream.replaceChildren();
     subscribeRoom(id);
-    await historyLoad(true);
+    return target ? locate(target) : historyLoad(true);
   }
   function subscribeRoom(id){
     const ch = (channel = api.channel("chat:" + id, {
@@ -777,7 +795,7 @@ function nav() {
     stream.scrollHeight - stream.scrollTop - stream.clientHeight < 100;
   function bottom() {
     stream.scrollTop = stream.scrollHeight;
-    $("newer").hidden = true;
+    $("newer").hidden = !historyView;
     seen();
   }
   let marking = {};
@@ -789,7 +807,7 @@ function nav() {
       !m ||
       m.seen >= num ||
       document.hidden ||
-      !/^(#(chat|contacts)?)?$/.test(location.hash) ||
+      !inChat() || historyView ||
       !stream.clientWidth ||
       !near() ||
       marking[room] >= num
@@ -808,21 +826,31 @@ function nav() {
       });
   }
   stream.onscroll = () => {
-    $("newer").hidden = near();
+    $("newer").hidden = !historyView && near();
     seen();
   };
-  $("newer").onclick = bottom;
+  function latest() {
+    return historyView ? historyLoad(true) : bottom();
+  }
+  $("newer").onclick = () => run(latest);
   async function historyLoad(force = false, older = false) {
+    // A background refresh must not replace an in-flight jump or a return to latest.
+    if (!force && historyView?.pending) return;
+    if (!force || !historyView) return loadPosts(force, older);
+    const view = historyView = {anchor:historyView.anchor, pending:true};
+    try { await loadPosts(true, false); }
+    finally { view.pending = false; }
+  }
+  async function loadPosts(force, older, target) {
     const id = room,
       v = ++revision,
-      limit = Math.min(900, Math.max(50, posts.length) + (older ? 50 : 0));
-    let rows = await get(
-      table("posts")
-        .select()
-        .eq("room", id)
-        .order("id", { ascending: false })
-        .limit(limit),
-    );
+      pageSize = historyView && !force ? 30 : 50,
+      limit = target ? pageSize : Math.min(900, Math.max(pageSize, posts.length) + (older ? 50 : 0));
+    let query = table("posts").select().eq("room", id);
+    if (!force && historyView?.anchor) query = query.lte("id",historyView.anchor);
+    const rows = await get(query.order("id", {ascending:false}).limit(limit));
+    if (id !== room || v !== revision) return;
+    if (target && rows[0]?.id !== target) throw Error("消息已失效或不可访问");
     const re = rows.length
       ? await get(
           table("reacts")
@@ -837,12 +865,13 @@ function nav() {
     const end = near(),
       h = stream.scrollHeight,
       y = stream.scrollTop;
+    if (force) historyView = null;
     more = rows.length === limit && limit < 900;
     posts = rows.reverse();
     reacts = re;
     paint();
     if (older) stream.scrollTop = y + stream.scrollHeight - h;
-    else if (end || force) bottom();
+    else if (!historyView && (end || force)) bottom();
     else stream.scrollTop = y;
   }
   const signed = new Map();
@@ -1379,34 +1408,26 @@ function nav() {
     }
     stream.scrollTop = y;
   }
-  async function jump(r, id) {
-    if (room !== r) await openRoom(r);
-    else {
-      app.classList.add("inside");
-      close();
+  function jump(r, id) {
+    if (!mine(r)) return toast("会话已失效或不可访问");
+    return openRoom(r, true, id);
+  }
+  async function locate(id) {
+    // Enter history mode before showing the stream, including for cached hits.
+    ++revision;
+    const cached = posts.some(x => x.id === id);
+    const view = historyView = {anchor:cached ? posts.at(-1).id : id, pending:true};
+    $("newer").hidden = false;
+    revealChat();
+    try {
+      if (!cached) await loadPosts(false, false, id);
+    } catch (error) {
+      if (view === historyView) throw error;
+    } finally {
+      view.pending = false;
     }
-    if (!posts.some((x) => x.id === id)) {
-      const rows = await get(
-        table("posts")
-          .select()
-          .eq("room", r)
-          .lte("id", id)
-          .order("id", { ascending: false })
-          .limit(30),
-      );
-      if (r !== room || rows[0]?.id !== id)
-        return toast("消息已失效或不可访问");
-      posts = rows.reverse();
-      more = false;
-      paint();
-      $("newer").hidden = false;
-      $("newer").onclick = () =>
-        run(async () => {
-          $("newer").onclick = bottom;
-          await historyLoad(true);
-        });
-    }
-    let line = $("m" + id);
+    if (view !== historyView || !inChat()) return;
+    const line = $("m" + id);
     if (!line) return toast("消息已撤回或过期");
     line.scrollIntoView({ block: "center" });
     line.classList.add("highlight");
@@ -1780,14 +1801,33 @@ let typingAt = 0;
   }
   $("send").onclick = () => run(send);
 
-  async function enter(id) {
-    await sync();
+  async function enter(destination) {
+    const token = ++navigation, from = location.hash;
+    const dialog = modal.open && modal.firstElementChild;
+    const current = () => token === navigation && from === location.hash &&
+      (!dialog || (modal.open && modal.firstElementChild === dialog));
+    let id;
+    try {
+      id = await destination;
+      if (!current()) return false;
+      await sync();
+    } catch (error) {
+      if (current()) throw error;
+      return false;
+    }
+    if (!current()) return false;
+    if (!mine(id)) throw Error("会话已失效或不可访问");
+    if (busy || recording) return toast("请先完成当前操作");
     tab = "消息";
     $("query").value = "";
     mode = completed(id)?"已完成":"消息";
     nav();
     sidebar();
-    await openRoom(id);
+    // openRoom binds the header, recipient and draft before its first network wait.
+    const opened = openRoom(id);
+    if (room === id) revealChat();
+    await opened;
+    return room === id && inChat();
   }
   const portraits = new Map();
   function portrait(person) {
@@ -1884,7 +1924,7 @@ let typingAt = 0;
       },"sub");
     }
     if(!me.is_anonymous) btn(p,"发起临时私聊",async()=>{
-      const rid=await rpc("dm",{target:id,num:24});Light.chat();await enter(rid);
+      await enter(rpc("dm",{target:id,num:24}));
     },"sub","clock");
     btn(p,"加入黑名单",()=>ask("拉黑 "+x.nick+"？","将移出联系人，双方无法互发私聊消息。共同群聊不受影响。",()=>change("block"),"确认拉黑",true),"sub danger");
   }
@@ -2259,7 +2299,7 @@ async function botPanel(r,page){
  if(!cfg.running)note('小沐已由后台全局暂停。');if(!admin&&cfg.enabled){
  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
  for(const t of ['@小沐',...(cfg.tools?['/天气','/搜索','/翻译','/读文件','/画图','/识图']:[]),'/帮助']){
- btn(bar,t,async()=>{roomPages.chat();if(room!==r.id||!app.classList.contains("inside"))await enter(r.id);if(room!==r.id)return;draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
+ btn(bar,t,async()=>{if(!await enter(r.id))return;draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
  if(cfg.tools&&cfg.auto)note("可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。");if(cfg.tools)note("图片和文件可随消息发送或引用，最大 8 MB。提醒会在当前会话公开发送。")
  }
  btn(p,"我的提醒",()=>myAlarms(r),"sub");if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
@@ -2297,7 +2337,7 @@ async function botPanel(r,page){
  },admin?'primary':'solid')
 }
 
-async function botChat(){const id=await rpc("dm",{target:botId});if(document.body.classList.contains("roomReading"))roomPages.chat();else close();await enter(id)}
+function botChat(){return enter(rpc("dm",{target:botId}))}
   function newChat() {
     const p = pop("发起聊天");btn(p,"✦ 和小沐聊天 · MemOS",botChat,"sub");
     btn(
@@ -2322,13 +2362,13 @@ async function botChat(){const id=await rpc("dm",{target:botId});if(document.bod
           "创建并邀请",
           async () => {
             if (!name.value.trim()) throw Error("请填写群名称");
-            await enter(
-              await rpc("group", {
+            const opened = await enter(
+              rpc("group", {
                 arg: name.value.trim(),
                 num: Number(duration.value),
               }),
             );
-            await settings();
+            if(opened)await settings();
           },
           "solid",
         );
@@ -2342,7 +2382,7 @@ async function botChat(){const id=await rpc("dm",{target:botId});if(document.bod
       () =>
         promptBox("粘贴邀请链接或邀请码", "", async (v) => {
           const arg = v.includes("?") ? new URL(v).searchParams.get("join") : v;
-          await enter(await rpc("join", { arg }));
+          await enter(rpc("join", { arg }));
         }),
       "sub",
       "clip",

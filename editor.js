@@ -68,7 +68,7 @@ Light.editor=({div,el,btn})=>{
   }
 return rich;
 };
-Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
+Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsState,copyDraft,owns})=>{
  const key="askDraft:"+user.id+":"+kind+":"+(x?.id||0);
  let initial={}, lastRaw=null;
  try{
@@ -85,6 +85,10 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
  const counter=div(top,"qInfo grow cwCount");
  const status=div(top,"qInfo cwStatus");
  const notice=div(d,"cwNotice");notice.hidden=true;
+ const conflict=div(d,"cwNotice");conflict.hidden=true;conflict.setAttribute("role","alert");
+ el(conflict,"span","grow","本机草稿已在其他页面更改或删除，已暂停提交。请先复制当前内容，再重新载入。");
+ copyDraft(conflict,user.id,snap);
+ btn(conflict,"重新载入",()=>goto(location.hash.slice(1)),"cwLink");
  const form=div(d,"qWrite");
  function inp(t,val="",type="text",p=form){let i=el(p,"input");i.type=type;i.placeholder=t;i.setAttribute("aria-label",t);i.value=val;return i}
  const title=inp("标题",first.title??original.title);title.maxLength=150;title.className="cwTitle";
@@ -138,23 +142,36 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
  const schedule=inp("定时发布",initial.publish||"","datetime-local",scheduleBox);scheduleBox.hidden=!schedule.value;
  const tip=div(form,"qInfo cwFeedback");tip.setAttribute("role","status");
  const bar=div(form,"cwLine cwFooter");
- let photos=Array.isArray(initial.photos)?initial.photos.slice(0,9):[],uploads=0,saving=false;
+ let photos=Array.isArray(initial.photos)?initial.photos.slice(0,9):[],saving=false,publish;
+ const transfers=draftsState.uploads;
+ let job=transfers.get(key);
+ if(job && job.raw!==lastRaw)job=null;
+ const uploading=()=>job && transfers.get(key)===job;
  function snap(){
    const choices=[...options.querySelectorAll("input")].map(a=>a.value);
    return {body:body.value,title:title.value,tags:tags.value,choices,options:choices.some(Boolean)?choices.join("|"):"",deadline:deadline.value,multi:!!multi.selectedIndex,publish:schedule.value,photos};
  }
  function count(){counter.textContent=body.value.length.toLocaleString()+" 字"}
- function cache(){
-   if(!d.isConnected||saving)return;
+ function pause(){
+   status.textContent="其他页面已更新，自动保存已暂停";
+   conflict.hidden=false;
+   if(publish)publish.disabled=true;
+   return false;
+ }
+ draftsState.changed=event=>{
+   if(d.isConnected && (event.key===key || event.key===null) && event.newValue!==lastRaw)pause();
+ };
+ function cache(background=false){
+   if((!d.isConnected && !(background===true && uploading()))||saving||!owns(user.id))return false;
    count();
    try{
-     if(localStorage.getItem(key)!==lastRaw){
-       status.textContent="其他页面已更新，自动保存已暂停";return;
-     }
+     if(!conflict.hidden || localStorage.getItem(key)!==lastRaw)return pause();
      const raw=JSON.stringify({...snap(),updated:Date.now()});
      localStorage.setItem(key,raw);lastRaw=raw;
+     if(uploading())job.raw=raw;
      status.textContent="已存本机草稿";
-   }catch{status.textContent="本机草稿保存失败，请复制备份"}
+     return true;
+   }catch{status.textContent="本机草稿保存失败，请复制备份";return false}
  }
  count();
  if(existing)status.textContent="已恢复草稿";
@@ -224,18 +241,51 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
    }
  }
  paint();
+ // Keep one upload per account and draft. Reopening the same revision hands
+ // the pending work to the new editor, including its latest text and photos.
+ function bindTransfer(){
+   job.count=()=>photos.length;
+   job.feedback=message=>{tip.textContent=message};
+   job.attach=path=>{
+     if(!uploading() || !owns(user.id) || photos.length>=9)return false;
+     photos.push(path);
+     if(!cache(true)){photos.pop();return false}
+     if(d.isConnected)paint();
+     else draftsState.refresh?.();
+     return true;
+   };
+   job.feedback(job.message);
+ }
+ if(job)bindTransfer();
+ async function transfer(message,run){
+   if(uploading())return toast("请等待图片上传完成");
+   if(!cache())return toast(status.textContent);
+   job={raw:lastRaw,message};transfers.set(key,job);bindTransfer();
+   const active=job;
+   try{
+     await run(active);
+     active.feedback("");
+   }catch(e){
+     const msg=e.message==="draftChanged"?"草稿已变更，未添加图片，请重新检查草稿。":"图片处理失败，草稿已保留，请重试。";
+     active.feedback(msg);
+     if(owns(user.id))toast(msg);
+   }finally{
+     if(transfers.get(key)===active)transfers.delete(key);
+   }
+ }
  async function upload(batch){
-   if(editing||uploads)return toast("请等待图片上传完成");
-   uploads++;try{
-    for(const f of Array.from(batch)){
-     if(!form.isConnected)break;
-     if(photos.length>=9||f.size>5242880||!["image/jpeg","image/png","image/webp"].includes(f.type)){toast("最多 9 张，每张限 5 MB 的 JPG、PNG 或 WebP");continue}
+   if(editing)return;
+   const queue=Array.from(batch);
+   await transfer("图片上传中…",async active=>{
+    for(const f of queue){
+     if(!owns(user.id)||transfers.get(key)!==active||localStorage.getItem(key)!==active.raw)throw Error("draftChanged");
+     if(active.count()>=9||f.size>5242880||!["image/jpeg","image/png","image/webp"].includes(f.type)){toast("最多 9 张，每张限 5 MB 的 JPG、PNG 或 WebP");continue}
      const path=user.id+"/"+crypto.randomUUID()+"."+f.type.split("/")[1];
-     tip.textContent="图片上传中…";
      const {error}=await api.storage.from("light-ask").upload(path,f);if(error)throw error;
-     photos.push(path);paint();cache();tip.textContent=""
+     if(!active.attach(path))throw Error("draftChanged");
     }
-   }catch{tip.textContent="图片上传失败，请重试。"}finally{uploads--;files.value=""}
+   });
+   files.value="";
  }
  const assist=btn(attachments,"✦ 小沐助手",()=>{
    aiTools.hidden=!aiTools.hidden;assist.setAttribute("aria-expanded",String(!aiTools.hidden))
@@ -254,12 +304,13 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
   body.ondragover=e=>e.preventDefault();body.ondrop=e=>{if(e.dataTransfer.files.length){e.preventDefault();upload(e.dataTransfer.files)}};
   body.onpaste=e=>{if(e.clipboardData.files.length)upload(e.clipboardData.files)};
   const illustrate=btn(aiTools,"配图",async()=>{
-    if(uploads)return toast("请等待图片上传完成");
+    if(uploading())return toast("请等待图片上传完成");
     if(photos.length>=9)return toast("最多 9 张图片");
     if(!body.value.trim())return toast("请先填写正文或画面描述");
-    illustrate.disabled=true;uploads++;tip.textContent="小沐正在生成配图…";
-    try{const path=await ai("配图",body.value);photos.push(path);paint();cache();tip.textContent=""}
-    finally{uploads--;illustrate.disabled=false;if(tip.textContent.includes("生成配图"))tip.textContent="未生成配图，可手动上传"}
+    illustrate.disabled=true;
+    try{await transfer("小沐正在生成配图…",async active=>{
+      if(!active.attach(await ai("配图",body.value)))throw Error("draftChanged");
+    })}finally{illustrate.disabled=false}
   });
   if(!reply&&!poll)timing=btn(attachments,"定时发布",()=>{
     scheduleBox.hidden=!scheduleBox.hidden;
@@ -284,18 +335,18 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
  }
  function removeDraft(){
    try{
-     if(localStorage.getItem(key)!==lastRaw)return false;
+     if(!conflict.hidden || !owns(user.id)||localStorage.getItem(key)!==lastRaw)return false;
      localStorage.removeItem(key);lastRaw=null;return true;
    }catch{return false}
  }
  const clear=btn(bar,editing?"恢复原文":"清空草稿",()=>{
-   if(uploads)return toast("请等待图片上传完成");
+   if(uploading())return toast("请等待图片上传完成");
    clear.hidden=true;question.hidden=false
  },"cwQuiet");
  const question=div(bar,"cwLine");question.hidden=true;
  btn(question,"取消",()=>{clear.hidden=false;question.hidden=true});
  btn(question,"确认清空",()=>{
-   if(uploads)return toast("请等待图片上传完成");
+   if(uploading())return toast("请等待图片上传完成");
    if(!removeDraft())return toast("草稿已更新或不可访问，请先检查本机草稿");
    body.value=original.body;title.value=original.title;
    tags.value=deadline.value=schedule.value="";
@@ -305,9 +356,9 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
    status.textContent="草稿已清空";tip.textContent="";
  },"cwDanger");
  div(bar,"grow");
- const publish=btn(bar,editing?"保存修改":reply?(kind==="answer"?"发布回答":"发表评论"):"发布",async()=>{
+ publish=btn(bar,editing?"保存修改":reply?(kind==="answer"?"发布回答":"发表评论"):"发布",async()=>{
    if(saving)return;
-   if(uploads)return toast("请等待图片上传完成");
+   if(uploading())return toast("请等待图片上传完成");
    const a=snap();
    if(!title.hidden&&!a.title.trim()){title.focus();return toast("请填写标题")}
    if(!a.body.trim()){switchMode("编辑");body.focus();return toast("请填写正文")}
@@ -321,16 +372,27 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api})=>{
    if(!scheduleBox.hidden&&!(Date.parse(a.publish)>Date.now()))return toast("请选择未来的发布时间或取消定时");
    for(const k of ["publish","deadline"])a[k]=a[k]?new Date(a[k]).toISOString():null;
    const label=publish.textContent;
-   cache();saving=true;publish.disabled=true;d.inert=true;publish.textContent="提交中…";
-   try{await save(a);removeDraft()}
+   if(!cache())return toast(status.textContent);
+   saving=true;publish.disabled=true;d.inert=true;publish.textContent="提交中…";
+   const submit=async()=>{
+     if(!d.isConnected || !owns(user.id))return;
+     if(!conflict.hidden || localStorage.getItem(key)!==lastRaw){pause();return toast(status.textContent)}
+     await save(a);removeDraft();
+   };
+   try{
+     if(navigator.locks)await navigator.locks.request(key,{ifAvailable:true},lock=>
+       lock?submit():toast("其他页面正在提交这份草稿，请勿重复提交"));
+     else await submit();
+   }
    catch(e){
      tip.textContent=e.message||"提交失败，请重试";
      if(photos.length)tip.textContent+="。如果草稿图片已超过 7 天，请移除后重新上传。";
      if(form.isConnected)toast("未提交成功，已保留编辑内容");
    }finally{
-     saving=false;publish.disabled=false;publish.textContent=label;d.inert=false;
+     saving=false;publish.disabled=!conflict.hidden;publish.textContent=label;d.inert=false;
    }
  },"qPrimary");
+ publish.disabled=!conflict.hidden;
  updateSchedule();
  if(matchMedia("(pointer:fine)").matches)(title.hidden?body:title).focus({preventScroll:true});
 };
