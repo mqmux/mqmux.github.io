@@ -1,11 +1,11 @@
 // In-room tools have their own navigation. Short confirmations still use the chat dialog.
 Light.roomPages = ctx => {
   const {el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,
-    title,user,rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
+    roomTitle,botText,botId,user,rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
     showMembers,botPanel,leaveRoom,go,seen} = ctx;
   const pages = {
     settings:["会话设置","gear"], search:["查找记录","search"], members:["会话成员","users"],
-    scheduled:["定时发送","clock"], alarms:["我的提醒","bell"], assistant:["小沐助手","face"]
+    scheduled:["定时发送","clock"], alarms:["我的提醒","bell"], assistant:[name=>name.endsWith("助手")?name:name+"助手","face"]
   };
   const root=el(document.body,"section","roomPage");
   root.hidden=true;
@@ -34,7 +34,8 @@ Light.roomPages = ctx => {
     const box=div(p,"rpEmpty");
     div(box,"rpGlyph").innerHTML=icon(k);
     el(box,"h3","",t);
-    if(hint)div(box,"hint",hint);
+    if(typeof hint==="function")botText(div(box,"hint"),hint);
+    else if(hint)div(box,"hint",hint);
   }
   function failure(p,fn){
     p.replaceChildren();
@@ -78,24 +79,27 @@ Light.roomPages = ctx => {
       return;
     }
     active={id,owner:r.owner_id};
-    const page=pages[key][0];
-    document.title=page+" · 轻聊";
     avatar(bar,r);
-    el(bar,"strong","cut",title(r));
+    roomTitle(el(bar,"strong","cut"),r);
     const shell=div(root,"rpShell");
     const menu=div(shell,"rpMenu");
     menu.setAttribute("role","navigation");
     menu.setAttribute("aria-label","会话工具");
     let selected;
     for(const [k,[label,glyph]] of Object.entries(pages)){
-      const a=el(menu,"a","",label);
+      const a=el(menu,"a");
+      if(k==="assistant")botText(el(a,"span","cut"),label);
+      else a.textContent=label;
       a.insertAdjacentHTML("afterbegin",icon(glyph));
       a.href="#room/"+k+"/"+id;
       if(k===key){selected=a;a.setAttribute("aria-current","page")}
     }
     if(selected)menu.scrollLeft=selected.offsetLeft-(menu.clientWidth-selected.offsetWidth)/2;
     const main=div(shell,"rpMain");
-    const h=el(main,"h1","rpTitle",page);
+    const h=el(main,"h1","rpTitle");
+    if(key==="assistant")botText(h,pages[key][0]);
+    else h.textContent=pages[key][0];
+    document.title=h.textContent+" · 轻聊";
     h.tabIndex=-1;
     const work=div(main,"rpWork");
     if(!keep)h.focus({preventScroll:true});
@@ -145,7 +149,7 @@ Light.roomPages = ctx => {
     const head=div(info,"rpInfo");
     avatar(head,r);
     const name=div(head,"grow");
-    el(name,"h2","",title(r));
+    roomTitle(el(name,"h2"),r);
     div(name,"hint",r.kind==="dm"?"私聊":r.kind==="hall"?"公共大厅":group(id).length+" 位群成员"+(r.expires?" · "+date(r.expires)+" 解散":""));
     if(r.announcement)div(info,"rpAnnouncement",r.announcement);
     line(info,"users","查看成员",()=>open("members",r),String(group(id).length));
@@ -220,7 +224,9 @@ Light.roomPages = ctx => {
           div(results,"hint",rows.length===50?"显示最近 50 条匹配记录":"找到 "+rows.length+" 条记录");
           for(const x of rows){
             const hit=btn(results,"",()=>{saved.scroll=root.scrollTop;return go(r.id,x.id)},"rpHit");
-            el(hit,"span","hint",(!x.sender&&x.guest_post?"游客":nick(x.sender))+" · "+date(x.sent));
+            const by=el(hit,"span","hint");
+            if(x.sender===botId)botText(by,name=>name+" · "+date(x.sent));
+            else by.textContent=(!x.sender&&x.guest_post?"游客":nick(x.sender))+" · "+date(x.sent);
             const text=x[kind]||"", found=text.toLowerCase().indexOf(v.toLowerCase());
             const part=el(hit,"span","rpExcerpt");
             if(found<0){part.textContent=text;continue}
@@ -246,14 +252,15 @@ Light.roomPages = ctx => {
   }
   async function pending(p,r,alarms){
     const head=div(p,"rpActions");
-    div(head,"hint grow",alarms?"仅显示你创建的提醒。到时小沐会在本会话公开提醒，暂停时延后投递。":"仅显示你在此会话中等待发送的消息。时间按本机时区显示。");
+    if(alarms)botText(div(head,"hint grow"),name=>"仅显示你创建的提醒。到时"+name+"会在本会话公开提醒，暂停时延后投递。");
+    else div(head,"hint grow","仅显示你在此会话中等待发送的消息。时间按本机时区显示。");
     btn(head,"刷新",()=>route(true),"sub");
     const status=div(p,"hint","正在加载…");
     const readAlarms=cancel_id=>get(api.rpc("ch_my_alarms",{r:r.id,cancel_id}));
     const rows=alarms?await readAlarms(null):await get(table("due").select("id,due,body").eq("room",r.id).order("due"));
     if(!p.isConnected)return;
     status.remove();
-    if(!rows.length)return empty(p,alarms?"bell":"clock",alarms?"暂无提醒":"没有待发送的消息",alarms?"在聊天中告诉小沐需要提醒的时间和内容。":"在聊天输入框上方选择定时发送。");
+    if(!rows.length)return empty(p,alarms?"bell":"clock",alarms?"暂无提醒":"没有待发送的消息",alarms?name=>"在聊天中告诉"+name+"需要提醒的时间和内容。":"在聊天输入框上方选择定时发送。");
     for(const x of rows){
       const row=div(p,"rpPending");
       const when=new Date(x.due).toLocaleString("zh-CN",alarms?{timeZone:"Asia/Shanghai"}:{});

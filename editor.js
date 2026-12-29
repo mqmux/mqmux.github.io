@@ -287,9 +287,9 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
    });
    files.value="";
  }
- const assist=btn(attachments,"✦ 小沐助手",()=>{
+ const assist=btn(attachments,"✦ "+LightBot.name+"助手",()=>{
    aiTools.hidden=!aiTools.hidden;assist.setAttribute("aria-expanded",String(!aiTools.hidden))
- },"cwLink");
+ },"cwLink askBotEditor");
  assist.setAttribute("aria-expanded","false");
  let timing;
  function updateSchedule(){
@@ -308,7 +308,7 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
     if(photos.length>=9)return toast("最多 9 张图片");
     if(!body.value.trim())return toast("请先填写正文或画面描述");
     illustrate.disabled=true;
-    try{await transfer("小沐正在生成配图…",async active=>{
+    try{await transfer(LightBot.name+"正在生成配图…",async active=>{
       if(!active.attach(await ai("配图",body.value)))throw Error("draftChanged");
     })}finally{illustrate.disabled=false}
   });

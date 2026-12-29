@@ -278,13 +278,29 @@
     a.addEventListener("click",e=>{if(suppress){suppress=false;e.stopImmediatePropagation();e.preventDefault()}},true);
   }
 
+  const botId = "00000000-0000-4000-8000-00000000b07a";
+  // Update only dedicated labels. A live rename must leave message bodies and form fields alone.
+  const botLabels = new WeakMap();
+  function botText(node, label) {
+    node.dataset.chatBotLabel = "";
+    botLabels.set(node, label);
+    node.textContent = label(LightBot.name);
+    return node;
+  }
+  function botMatches(term) {
+    return (LightBot.name + " 小沐 memos ai #" + (people[botId]?.handle || "")).toLowerCase().includes(term);
+  }
   const hall = "00000000-0000-4000-8000-000000000001",
-    nick = (id) => people[id]?.nick || "已注销用户",
+    nick = (id) => id === botId ? LightBot.name : people[id]?.nick || "已注销用户",
     current = () => rooms.find((x) => x.id === room),
     group = (id) => members.filter(m=>m.room===id && (id!==hall || m.person!==me.id || personal.speaker)),
     mine = id=>members.find(m=>m.room===id&&m.person===me.id),
     other = (id) => group(id).find((m) => m.person !== me.id)?.person,
     title = (r) => (r.kind === "dm" ? nick(other(r.id)) : r.title);
+  function roomTitle(node, r) {
+    if (r.kind === "dm" && other(r.id) === botId) botText(node, name => name);
+    else node.textContent = title(r);
+  }
   const store = (key) => "ch:" + me.id + ":" + key,
     starred = () => JSON.parse(localStorage[store("stars")] || "[]");
   const date = (t) =>
@@ -304,7 +320,7 @@
       p,
       "span",
       "av " + (kind === "person" ? (online.has(id) ? "dot" : "") : "group"),
-      id===botId?"✦":Array.from(name)[0],
+      Array.from(name)[0],
     );
     a.style.setProperty(
       "--h",
@@ -317,7 +333,9 @@
     if (kind !== "person")
       a.innerHTML = icon(kind === "hall" ? "chat" : "users");
     if(kind==="person")a.dataset.person=id;
- if (kind === "person" && people[id]?.avatar_rev) {
+    if (kind === "person" && id === botId) {
+      LightBot.show(a);
+    } else if (kind === "person" && people[id]?.avatar_rev) {
       const rev = people[id].avatar_rev;
       portrait(id).then((src) => {
         if (
@@ -408,7 +426,9 @@
       if (ready) refresh(true);
     });
   }
-  let applied = 0,
+  let botRevision,
+    checkBotOnResume = false,
+    applied = 0,
     refreshTimer,
     need = false;
   function refresh(load) {
@@ -451,6 +471,15 @@
     const prior = people[me.id];
  for(const x of ps){const old=people[x.id]?.avatar_rev;if(old&&old!==x.avatar_rev)portraits.delete(old)}
     people = Object.fromEntries(ps.map((x) => [x.id, x]));
+    // Realtime and visibility recovery both pass through sync, including after a missed event.
+    const bot = people[botId];
+    const nextRevision = JSON.stringify([bot?.nick, bot?.bio, bot?.avatar_rev]);
+    const stale = !bot || bot.nick !== LightBot.name || (bot.bio || "") !== LightBot.bio ||
+      Boolean(bot.avatar_rev) !== Boolean(LightBot.avatar);
+    if ((botRevision !== undefined && botRevision !== nextRevision) || (checkBotOnResume && stale))
+      LightBot.load(true).catch(()=>{});
+    botRevision = nextRevision;
+    checkBotOnResume = false;
     if (
       prior &&
       (prior.avatar_rev !== people[me.id]?.avatar_rev ||
@@ -553,7 +582,8 @@ function nav() {
       entry.querySelector(".badge")?.remove();
       if (unread) el(entry, "span", "badge", unread > 99 ? "99+" : unread);
     }
-    document.title = (unread ? "(" + unread + ") " : "") + "轻聊";
+    if (!location.hash.startsWith("#room/assistant/"))
+      document.title = (unread ? "(" + unread + ") " : "") + "轻聊";
     if (tab === "消息") {
       for (const t of ["消息", "未读", "群聊", "私聊", "已完成"])
         btn(
@@ -616,13 +646,13 @@ function nav() {
       const ids=blockList?personal.blocked:personal.contacts;
       for (const x of Object.values(people).filter(x=>ids.includes(x.id)).sort((a,b)=>a.nick.localeCompare(b.nick,"zh-CN")).filter(
         (x) =>
-          x.id !== me.id && (x.nick + "#" + x.handle).toLowerCase().includes(q),
+          x.id !== me.id && (nick(x.id) + "#" + x.handle).toLowerCase().includes(q),
       )) {
         const a = btn(p, "", () => person(x.id), "item");
         av(a, x.id);
         let d = div(a, "grow");
-        div(d, "cut", x.nick);
-        div(d, "preview cut", x.bio || "#" + x.handle);
+        div(d, "cut", nick(x.id));
+        div(d, "preview cut", x.id===botId ? LightBot.bio || "AI 助手" : x.bio || "#" + x.handle);
       }
     } else {
       btn(tabs,"聊天收藏",()=>{},"on");btn(tabs,"轻问收藏",()=>location.hash="favorites");
@@ -663,14 +693,14 @@ function nav() {
     }
     const h = div(p, "grow");
     if(r.expires&&r.kind!=="dm")el(h,"small","qTemp","临时 · "+remaining(r.expires)+" 后解散");
-    el(h, "h2", "cut", title(r)+(aiState?.running&&aiState.enabled&&!aiState.direct?"  ·  ✦ 小沐":""));
+    el(h, "h2", "cut", title(r)+(aiState?.running&&aiState.enabled&&!aiState.direct?"  ·  ✦ "+LightBot.name:""));
     div(
       h,
       "muted cut",
       !ready
         ? "正在连接实时服务…"
         : r.kind === "dm"
-          ? other(room)===botId?"MemOS · AI 助手":online.has(other(room))
+          ? other(room)===botId?LightBot.bio || "AI 助手":online.has(other(room))
             ? "在线"
             : "私聊"
           : group(room).length +
@@ -692,7 +722,9 @@ function nav() {
  const stamp=Date.parse(v?.updated)||0;
  if(v && stamp<progressAt)return;
  progressAt=stamp;
- const node=$("aiProgress");clearTimeout(progressTimer);node.querySelector("span").textContent=(v?.label||"").replace(/^小沐正在/,"正在");
+ const node=$("aiProgress"), label=v?.label||"";
+ const prefix=[LightBot.name,"小沐"].find(name=>label.startsWith(name+"正在"));
+ clearTimeout(progressTimer);node.querySelector("span").textContent=prefix?label.slice(prefix.length):label;
  node.hidden=!v?.label||Date.now()-Date.parse(v.updated)>120000;
  if(!node.hidden) progressTimer=setTimeout(()=>node.hidden=true,120000)
  }
@@ -701,7 +733,7 @@ function nav() {
  if(room!==id||res.error)return;
  aiState=res.data;if(!mentionBox.hidden)updateMention();
  aiBtn.style.background=aiState.enabled&&aiState.running?"#647bfb22":"";
- aiBtn.title=!aiState.running?"小沐已暂停":aiState.enabled?"小沐已启用 · 点击设置":"启用小沐";
+ botButtonTitle();
  header()
  }
  const pendingDrafts = new Map();
@@ -1219,7 +1251,7 @@ function nav() {
       const plain=(v.body||"").replace(/!?\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/[#>*_~`|]/g,"").replace(/\s+/g," ").trim();
       return {title:v.title||plain.slice(0,48),summary:v.title?plain.slice(0,130):plain.slice(48,178),
         kind:({article:"文章",question:"提问",moment:"动态",poll:"投票",answer:"回答",comment:"评论"})[v.kind]||"分享",
-        author:v.ai?"小沐":v.nick||"轻问用户",cover:v.photos?.[0]};
+        ai:v.ai||v.author===botId,author:v.nick||"轻问用户",cover:v.photos?.[0]};
     }).catch(()=>{cardCache.delete(key);return undefined});
     if(cardCache.size>=80)cardCache.delete(cardCache.keys().next().value);
     cardCache.set(key,{task,until:Date.now()+180000});
@@ -1251,7 +1283,8 @@ function nav() {
         if(data===null){heading.textContent="内容已删除或不可见";summary.textContent="暂时无法查看这条分享";card.removeAttribute("href")}
         return;
       }
-      type.textContent=data.kind+" · "+data.author;
+      if(data.ai)botText(type,name=>data.kind+" · "+name);
+      else type.textContent=data.kind+" · "+data.author;
       heading.textContent=data.title;
       summary.textContent=data.summary||"查看完整"+data.kind;
       if(data.cover){
@@ -1301,6 +1334,7 @@ function nav() {
         previous=null;
         const own=x.sender===me.id;
         const notice=div(stream,"stamp",own?"你撤回了一条消息":(!x.sender&&x.guest_post?"游客":nick(x.sender))+" 的消息已撤回");
+        if(x.sender===botId)botText(notice,name=>name+" 的消息已撤回");
         const entry=own&&recentRecalls.get(x.id);
         if(entry&&entry.until>Date.now()){
           entry.button=btn(notice,"重新编辑",()=>{
@@ -1322,7 +1356,7 @@ function nav() {
       const a = av(line, x.sender,!x.sender&&x.guest_post?"游客":nick(x.sender));if(x.sender){
       a.onclick = () => x.sender===botId?run(()=>botPanel(current())):person(x.sender);
       a.style.cursor = "pointer";
-      a.title = self ? "我的主页" : nick(x.sender) + " · 查看主页";
+      a.title = self ? "我的主页" : nick(x.sender) + (x.sender===botId?" · 机器人设置":" · 查看主页");
       a.tabIndex = follow ? -1 : 0;
       a.setAttribute("role", "button");
       a.setAttribute("aria-label", a.title);
@@ -1335,7 +1369,8 @@ function nav() {
       }
       const c = div(line, "content");
       const author = div(c, "author cut");
-      if (!self) el(author, "span", "cut", x.sender===botId?"✦ 小沐 · AI":!x.sender&&x.guest_post?"游客":nick(x.sender));
+      if (x.sender===botId) botText(el(author,"span","cut"),name=>"✦ "+name+" · AI");
+      else if (!self) el(author, "span", "cut", !x.sender&&x.guest_post?"游客":nick(x.sender));
       el(
         author,
         "time",
@@ -1347,12 +1382,13 @@ function nav() {
       const bubble = div(c, x.attachment ? "bubble media" : "bubble");
       if (x.parent) {
         const q = posts.find((t) => t.id === x.parent);
-        btn(
+        const quote=btn(
           bubble,
           (q ? (!q.sender&&q.guest_post?"游客":nick(q.sender)) + "：" : "") + compactLabel(q).slice(0, 50),
           () => jump(room, x.parent),
           "quote",
         );
+        if(q?.sender===botId)botText(quote,name=>name+"："+compactLabel(q).slice(0,50));
       }
       if (x.attachment) fileView(bubble, x, photos.get(line.id));
       const shared=!x.attachment&&/^\[轻问 #([1-9]\d{0,14})\] ([\s\S]*?)\r?\nhttps?:\/\/\S+?#post\/\1\s*$/.exec(x.body||"");
@@ -1590,10 +1626,11 @@ function nav() {
     }
     const p = $("extra");
     p.replaceChildren();
-    for (const [t, fn] of [
+    for (const [t, fn, botReply] of [
       [
         reply ? "回复 " + nick(reply.sender) + " · " + compactLabel(reply) : "",
         () => (reply = null),
+        reply?.sender===botId,
       ],
       [file?.name, () => (file = null)],
       [
@@ -1612,7 +1649,8 @@ function nav() {
           previewURL = URL.createObjectURL(file);
           el(d, "img", "draftPic").src = previewURL;
         }
-        div(d, "grow cut", t);
+        const label=div(d, "grow cut", t);
+        if(botReply)botText(label,name=>"回复 "+name+" · "+compactLabel(reply));
         btn(d, "×", () => {
           fn();
           extra();
@@ -1677,7 +1715,7 @@ function updateMention(){
  mentionAt=match.index;
  const ids=group(room).map(m=>m.person).filter(id=>id!==me.id&&people[id]&&id!==botId);
  if(aiState?.enabled&&aiState.running)ids.unshift(botId);
- candidates=ids.filter(id=>(nick(id)+" #"+people[id]?.handle+(id===botId?" ai memos":"")).toLowerCase().includes(term));
+ candidates=ids.filter(id=>id===botId?botMatches(term):(nick(id)+" #"+people[id]?.handle).toLowerCase().includes(term));
  mentionBox.replaceChildren();mentionBox.hidden=false;
  if(!candidates.length){div(mentionBox,"hint","没有匹配的成员");return}
  candidates.forEach((id,i)=>{
@@ -1831,6 +1869,7 @@ let typingAt = 0;
   }
   const portraits = new Map();
   function portrait(person) {
+ if(person===botId)return Promise.resolve(LightBot.avatar);
  const rev=people[person]?.avatar_rev;
  if(!rev)return Promise.resolve("");
  if(!portraits.has(rev)){
@@ -2231,13 +2270,19 @@ let typingAt = 0;
     if(page)el(p,"h2","rpSubhead","成员 · "+group(r.id).length);
     if(r.id===hall)div(p,"muted","仅列出在大厅发过言的成员。首次发言后你的名片将对大厅成员可见。");
     const q = field(p, "搜索成员");
+    q.dataset.chatMembers = "";
     const list = div(p, "");
     function draw() {
       list.replaceChildren();
-      if(mention&&aiState?.running&&aiState.enabled&&!aiState.direct&&"小沐 memos ai".includes(q.value.trim().toLowerCase()))btn(list,"✦ 小沐 · AI",()=>{close();insert("@小沐 ")},"sub");
+      const term=q.value.trim().toLowerCase();
+      if(mention&&aiState?.running&&aiState.enabled&&botMatches(term)){
+        const d=div(list,"member");
+        av(d,botId);
+        btn(d,LightBot.name+" · AI",()=>{close();insert("@"+LightBot.name+" ")},"grow cut");
+      }
       for (const m of group(r.id)) {
         const id = m.person;
-        if (!nick(id).toLowerCase().includes(q.value.trim().toLowerCase())) continue;
+        if ((mention&&id===botId)||!nick(id).toLowerCase().includes(term)) continue;
         const d = div(list, "member");
         av(d, id);
         btn(
@@ -2284,7 +2329,6 @@ let typingAt = 0;
   function myAlarms(r){roomPages.open("alarms",r)}
   function due(r){roomPages.open("scheduled",r)}
 
-const botId='00000000-0000-4000-8000-00000000b07a';
 async function botPanel(r,page){
  if(!page)return roomPages.open("assistant",r);
  const admin=false;
@@ -2295,15 +2339,26 @@ async function botPanel(r,page){
  waiting.remove();
  const note=t=>{const a=document.createElement('div');a.className=admin?'muted':'hint';a.style.cssText='font-size:13px;line-height:1.65;overflow-wrap:anywhere';a.textContent=t;p.append(a);return a};
  const modes={mention:"仅 @ 或引用回复",keyword:"关键词、@ 或引用",smart:"智能判断是否参与",all:"自动回复每条消息"};
- note((cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
- if(!cfg.running)note('小沐已由后台全局暂停。');if(!admin&&cfg.enabled){
+ botIdentity(div(p,"rpInfo"),name=>name+" · AI");
+ botText(note(""),()=>(cfg.enabled?'已开启 · '+modes[cfg.mode]:'尚未开启')+'　'+(admin?r.title:title(r))).style.color='#739eff';
+ if(!cfg.running)botText(note(""),name=>name+'已由后台全局暂停。');
+ if(!admin&&cfg.enabled){
  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap";p.append(bar);
- for(const t of ['@小沐',...(cfg.tools?['/天气','/搜索','/翻译','/读文件','/画图','/识图']:[]),'/帮助']){
- btn(bar,t,async()=>{if(!await enter(r.id))return;draft.setSelectionRange(0,0);insert((t==='@小沐'?t:'@小沐 '+t)+' ')},'sub')}
- if(cfg.tools&&cfg.auto)note("可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。");if(cfg.tools)note("图片和文件可随消息发送或引用，最大 8 MB。提醒会在当前会话公开发送。")
+ for(const t of ['',...(cfg.tools?['/天气','/搜索','/翻译','/读文件','/画图','/识图']:[]),'/帮助']){
+   const command=btn(bar,t,async()=>{
+     if(!await enter(r.id))return;
+     draft.setSelectionRange(0,0);
+     insert("@"+LightBot.name+" "+(t?t+" ":""));
+   },'sub');
+   if(!t)botText(command,name=>"@"+name);
  }
- btn(p,"我的提醒",()=>myAlarms(r),"sub");if(!admin&&!cfg.direct)btn(p,'单独和小沐聊天',botChat,'sub');
- note(privatePair?'双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。':'触发后，消息及设定范围内的近期对话会交给 MemOS，启用记忆后会生成摘要。开启工具后，搜索词、附件和译文请求会交给对应服务。');
+ if(cfg.tools&&cfg.auto)botText(note(""),name=>"可以直接问天气、新闻，或描述想画的图片，"+name+"会按需要选择工具。");
+ if(cfg.tools)note("图片和文件可随消息发送或引用，最大 8 MB。提醒会在当前会话公开发送。")
+ }
+ btn(p,"我的提醒",()=>myAlarms(r),"sub");
+ if(!admin&&!cfg.direct)botText(btn(p,'',botChat,'sub'),name=>'单独和'+name+'聊天');
+ if(privatePair)botText(note(""),name=>'双人私聊仅处理明确 @'+name+' 或引用它的消息，不读取历史。回复双方可见。');
+ else note('触发后，消息及设定范围内的近期对话会交给 MemOS，启用记忆后会生成摘要。开启工具后，搜索词、附件和译文请求会交给对应服务。');
  if(!cfg.editable){note(r.kind==='hall'?'公共大厅由后台管理员配置。':'请联系群主调整机器人设置。');return}
  const controls={};
  function add(k,label,type='text',max=0){
@@ -2317,7 +2372,8 @@ async function botPanel(r,page){
  if(type==='number'){a.min=k==='history'?0:2;a.max=max}else if(max)a.maxLength=max;
  controls[k]=a;l.append(a);p.append(l);return a
  }
- add('enabled','在本会话启用小沐','checkbox');
+ const enabled=add('enabled','','checkbox');
+ enabled.before(botText(document.createElement('span'),name=>'在本会话启用'+name));
  if(!privatePair){
  const mode=add('mode','回复方式','select'),kw=add('keywords','触发关键词 · 逗号分隔','text',300);
  mode.onchange=()=>kw.parentElement.style.display=['keyword','smart'].includes(mode.value)?'flex':'none';mode.onchange();
@@ -2333,13 +2389,20 @@ async function botPanel(r,page){
  if(a.type==='number'&&(!a.value||!a.validity.valid))return toast('请检查数字范围');
  opts[k]=a.type==='checkbox'?a.checked:a.value}
  saveBot.disabled=true;
- try{await request(opts);botState(r.id).catch(()=>{});if(p.isConnected)roomPages.route(true);toast('小沐设置已保存')}finally{saveBot.disabled=false}
+ try{await request(opts);botState(r.id).catch(()=>{});if(p.isConnected)roomPages.route(true);toast(LightBot.name+'设置已保存')}finally{saveBot.disabled=false}
  },admin?'primary':'solid')
 }
 
 function botChat(){return enter(rpc("dm",{target:botId}))}
+  function botIdentity(p, label) {
+    av(p,botId);
+    const info=el(p,"span","grow");
+    botText(el(info,"strong"),label);
+    botText(el(info,"small","hint"),()=>LightBot.bio);
+  }
   function newChat() {
-    const p = pop("发起聊天");btn(p,"✦ 和小沐聊天 · MemOS",botChat,"sub");
+    const p = pop("发起聊天");
+    botIdentity(btn(p,"",botChat,"sub botCard"),name=>"和"+name+"聊天 · AI");
     btn(
       p,
       "新建群聊",
@@ -2408,7 +2471,7 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   $("users").onclick = () => showMembers();
   $("back").onclick = () => app.classList.remove("inside");
   const roomPages=Light.roomPages({
-    el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,title,
+    el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,roomTitle,botText,botId,
     user:()=>me,rooms:()=>rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
     showMembers,botPanel,go:jump,seen,
     resumeRoom:async id=>{
@@ -2424,7 +2487,39 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   $("find").onclick=()=>roomPages.open("search",current());
   const tools = $("tools");
   const aiBtn=btn(tools,"✦ AI",()=>botPanel(current()),"mini");
-  aiBtn.title="小沐 · 机器人设置与快捷指令";aiBtn.style.cssText="color:#859cff;white-space:nowrap;font-size:13px;width:auto;flex-shrink:0";
+  function botButtonTitle(){
+    const name=LightBot.name;
+    aiBtn.title=!aiState?name+" · 机器人设置与快捷指令":!aiState.running?name+"已暂停":aiState.enabled?name+"已启用 · 点击设置":"启用"+name;
+  }
+  botButtonTitle();
+  aiBtn.style.cssText="color:#859cff;white-space:nowrap;font-size:13px;width:auto;flex-shrink:0";
+  botText($("aiProgress").querySelector("b"),name=>"✦ "+name);
+  window.addEventListener("lightbotchange",()=>{
+    for(const node of document.querySelectorAll("[data-chat-bot-label]")){
+      const label=botLabels.get(node);
+      if(label)node.textContent=label(LightBot.name);
+    }
+    for(const face of document.querySelectorAll('.av[data-person="'+botId+'"]')){
+      LightBot.show(face);
+      if(face.parentElement.classList.contains("msg")){
+        face.title=LightBot.name+" · 机器人设置";
+        face.setAttribute("aria-label",face.title);
+      }
+    }
+    botButtonTitle();
+    if(me){
+      const before=document.title;
+      sidebar();
+      header();
+      if(!inChat())document.title=before;
+      if(location.hash.startsWith("#room/assistant/")){
+        const h=document.querySelector(".roomPage .rpTitle");
+        if(h)document.title=h.textContent+" · 轻聊";
+      }
+      if(!mentionBox.hidden)updateMention();
+      for(const q of document.querySelectorAll("[data-chat-members]"))q.oninput();
+    }
+  });
   tool(tools, "face", "表情", () => {
     const d = div(pop("表情"), "emojis");
     for (const emoji of Array.from(
@@ -2584,13 +2679,16 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
     if(e.key==="Enter"&&!e.isComposing&&e.target.value.trim())location.hash="search/"+encodeURIComponent(e.target.value.trim())
   });
   Light.ask({renderPortrait,av,portrait,copyHandle,editProfile,contactActions,blocked,icon,botId,seen,$,api,btn,div,el,pop,close,rich,toast,get,enter,rpc,login,toggle,user:()=>me,rooms:()=>rooms,title,avatar,nav,sidebar,people:()=>people,stars:starred,tab:t=>{tab=t;nav();sidebar()},go:jump});
+  LightBot.load().catch(()=>{});
   setInterval(()=>{if(!document.hidden&&current()?.expires&&current().kind!=="dm"&&room)header()},60000);
   api.auth.onAuthStateChange((event, s) => {
     if (me && (event === "SIGNED_OUT" || (s && s.user.id !== me.id)))
       location.reload();
   });
   document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !me) LightBot.load(true).catch(()=>{});
     if (!document.hidden && me) { nav();refreshProgress();
+      checkBotOnResume = true;
       refreshLimit();
       if(!document.body.matches(".reading,.roomReading"))document.title = "轻聊";
       refresh(true);
@@ -2598,7 +2696,8 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
     }
   });
   window.addEventListener("online", () => {
-    if (me){nav();refresh(true)}
+    if (me){checkBotOnResume=true;nav();refresh(true)}
+    else LightBot.load(true).catch(()=>{});
   });
   setInterval(() => {
     if (!room || document.hidden) return;

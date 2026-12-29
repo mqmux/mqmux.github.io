@@ -557,6 +557,53 @@
         border-top: 1px solid var(--edge);
         padding: 12px 0;
       }
+      .bot-summary {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex: 1 1 160px;
+        min-width: 0;
+      }
+      .bot-summary h2,
+      dialog h2 {
+        overflow-wrap: anywhere;
+      }
+      .bot-summary small {
+        display: block;
+      }
+      dialog .bot-summary small {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .bot-face {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 44px;
+        height: 44px;
+        overflow: hidden;
+        border-radius: 50%;
+        background: var(--sub);
+        color: var(--blue);
+        font-size: 24px;
+      }
+      .bot-face img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: inherit;
+      }
+      .bot-preview {
+        width: 64px;
+        height: 64px;
+        font-size: 32px;
+      }
+      .bot-editor label {
+        min-width: 0;
+      }
+      .bot-editor textarea {
+        resize: vertical;
+      }
       aside {
         overflow-y: auto;
       }
@@ -565,6 +612,16 @@
         grid-template-columns: minmax(0, 1fr);
       }
       @media (max-width: 760px) {
+        .bot-actions {
+          flex-basis: 100%;
+        }
+        .bot-actions button {
+          flex: auto;
+        }
+        .bot-editor input,
+        .bot-editor textarea {
+          font-size: 16px;
+        }
         aside {
           grid-template-columns: minmax(0, 1fr) auto;
           padding: 12px 14px 10px;
@@ -817,7 +874,7 @@
     <div id="toast" hidden></div>
     <div id="progress" hidden></div>
     <dialog id="modal"></dialog>
-    <script src="./common.js?v=q5"></script>
-    <script src="./admin.js?v=sys14"></script>
+    <script src="./common.js?v=bot1"></script>
+    <script src="./admin.js?v=bot1"></script>
   </body>
 </html>

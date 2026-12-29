@@ -139,6 +139,7 @@
               invalid: "管理密钥不正确或登录已失效",
               same_key:"请使用不同的新密钥",
               format:"请检查新密钥格式",
+              invalid_request: body.opts?.bot_profile && "请检查机器人名称、头像和简介",
               range: "日期范围请控制在 366 天内",
               owner: "请先移交该用户管理的群聊",
               changed: "数据已发生变化，请刷新后再操作",
@@ -164,7 +165,7 @@
             : n >= 1024
               ? (n / 1024).toFixed(1) + " KB"
               : n + " B",
-        nick = (id) => people[id]?.nick || "已注销",
+        nick = (id) => id === botId ? LightBot.name : people[id]?.nick || "已注销",
         title = (id) => rooms[id]?.title || "已移除",
         days = () =>
           1 + (Date.parse(params.end) - Date.parse(params.start)) / 86400000;
@@ -303,7 +304,7 @@
       };
       for (const k of ["person", "room", "category"])
         $(k).onchange = () => run(query);
-      async function load(f) {
+      async function load(f, aiPack) {
         const v = ++ticket;
         view.replaceChildren();
         $("progress").hidden = false;
@@ -329,13 +330,15 @@
             inventory
               ? call("inventory", params)
               : ["messages", "files", "audit", "due", "ai","ask_list","temporary"].includes(tab)
-                ? call(tab, params)
+                ? (tab === "ai" && aiPack) || call(tab, params)
                 : null,
             tab==="people"?call("guest_info"):null,
           ]);
           if (v !== ticket) return;
           data = d;data.life=life;
           people = Object.fromEntries(d.people.map((x) => [x.id, x]));
+          const bot = people[botId];
+          if (bot) LightBot.apply({ name: bot.nick, bio: bot.bio });
           rooms = Object.fromEntries(d.rooms.map((x) => [x.id, x]));
           options(
             $("room"),
@@ -877,7 +880,128 @@
         update();
       }
 
+      function botSummary(parent) {
+        const block = div(parent, "", "bot-summary"),
+          face = div(block, "", "bot-face"),
+          info = div(block, "", "grow");
+        LightBot.show(face, LightBot.avatar);
+        el(info, "h2", LightBot.name);
+        if (LightBot.bio) small(info, LightBot.bio, "cut").title = LightBot.bio;
+        return face;
+      }
+
+      async function botAvatar(file) {
+        if (!/^image\/(jpeg|png|webp|gif|avif|bmp)$/i.test(file.type))
+          throw Error("请选择 JPG、PNG 或 WebP 等图片");
+        const img = new Image(), url = URL.createObjectURL(file);
+        try {
+          img.src = url;
+          await img.decode();
+          const w = img.naturalWidth, h = img.naturalHeight,
+            side = Math.min(w, h), size = Math.min(160, side),
+            canvas = document.createElement("canvas");
+          canvas.width = canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+          const webp = canvas.toDataURL("image/webp", 0.88);
+          if (webp.startsWith("data:image/webp;base64,") && webp.length <= 48000) return webp;
+          ctx.globalCompositeOperation = "destination-over";
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, size, size);
+          for (const quality of [0.88, 0.7, 0.5]) {
+            const jpeg = canvas.toDataURL("image/jpeg", quality);
+            if (jpeg.startsWith("data:image/jpeg;base64,") && jpeg.length <= 48000) return jpeg;
+          }
+        } catch {
+          throw Error("无法读取图片，请换一张再试");
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+        throw Error("头像压缩失败，请换一张图片");
+      }
+
+      function editBotProfile() {
+        const p = pop("机器人资料"), avatars = row(p),
+          face = div(avatars, "", "bot-face bot-preview"),
+          file = el(avatars, "input");
+        p.classList.add("bot-editor");
+        file.hidden = true;
+        file.type = "file";
+        file.accept = "image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp";
+        const originalAvatar = LightBot.avatar;
+        let avatar = originalAvatar;
+        const choose = btn(avatars, "选择头像", () => file.click()),
+          reset = btn(avatars, "恢复默认", () => preview(""));
+        function preview(value) {
+          avatar = value;
+          LightBot.show(face, avatar);
+          reset.disabled = !avatar;
+        }
+        preview(avatar);
+        file.onchange = () => run(async () => {
+          const image = file.files[0];
+          if (!image) return;
+          file.value = "";
+          choose.disabled = reset.disabled = submit.disabled = true;
+          try {
+            const value = await botAvatar(image);
+            if (p.isConnected) preview(value);
+          } catch (e) {
+            if (p.isConnected) toast(e.message);
+          } finally {
+            choose.disabled = submit.disabled = false;
+            reset.disabled = !avatar;
+          }
+        });
+        const name = input(p, "机器人名称", LightBot.name, 16);
+        name.autocomplete = "off";
+        name.setAttribute("aria-label", "机器人名称");
+        small(name.parentElement, "1–16 个字，可用中文、英文字母、数字、下划线和短横线。");
+        const bio = input(p, "简介", LightBot.bio, 200, true),
+          count = small(bio.parentElement, "");
+        bio.setAttribute("aria-label", "简介");
+        bio.rows = 3;
+        bio.oninput = () => {
+          const n = Array.from(bio.value).length;
+          count.textContent = n + " / 100";
+          count.classList.toggle("red", n > 100);
+        };
+        bio.oninput();
+        const submit = btn(p, "保存资料", async () => {
+          if (working || submit.disabled) return;
+          if (!/^[A-Za-z0-9\u3400-\u9fff_-]{1,16}$/.test(name.value) ||
+              !/[A-Za-z0-9\u3400-\u9fff]/.test(name.value)) {
+            name.focus();
+            throw Error("名称须含中文、英文或数字，不能使用空格或 @");
+          }
+          if (Array.from(bio.value).length > 100) {
+            bio.focus();
+            throw Error("简介最多 100 字");
+          }
+          const bot_profile = { name: name.value, bio: bio.value };
+          if (avatar !== originalAvatar) bot_profile.avatar = avatar;
+          const controls = modal.querySelectorAll("button,input,textarea");
+          working = true;
+          controls.forEach((node) => node.disabled = true);
+          try {
+            const updated = await call("ai", { opts: { bot_profile } });
+            if (!p.isConnected) return;
+            if (!updated.bot_profile) throw Error("保存未确认，请刷新后重试");
+            LightBot.apply(updated.bot_profile);
+            close();
+            toast("机器人资料已保存");
+            await load(params, updated);
+          } finally {
+            working = false;
+            controls.forEach((node) => node.disabled = false);
+            reset.disabled = !avatar;
+          }
+        }, "primary");
+      }
+
       function aiCenter(pack) {
+        if (pack.bot_profile) LightBot.apply(pack.bot_profile);
         const g = pack.settings,
           config = pack.configs;
         const modes = {
@@ -899,9 +1023,12 @@
           help: "使用提示",
         };
         const panel = el(view, "article", "", "stack"),
-          h = row(panel);
-        el(h, "h2", "✦ 小沐 · MemOS", "grow");
-        el(h, "span", g.enabled ? "运行中" : "全局暂停", "pill");
+          header = row(panel);
+        botSummary(header);
+        el(header, "span", g.enabled ? "运行中" : "全局暂停", "pill");
+        const h = row(header);
+        h.classList.add("bot-actions");
+        btn(h, "机器人资料", editBotProfile);
         btn(
           h,
           "全局设置",
@@ -917,7 +1044,7 @@
               a.style.cssText = "width:20px;height:20px;accent-color:#83a5ff";
               return a;
             }
-            const enabled = toggle("运行小沐", g.enabled),
+            const enabled = toggle("运行 " + LightBot.name, g.enabled),
               auto = toggle("根据对话自动选择工具", g.auto_tools);
             small(
               p,
@@ -1046,9 +1173,9 @@
             Object.values(config).filter((x) => x.enabled).length +
             " 个会话",
         );
-        const templates = {"assistant": ["基础人设", "你是小沐，轻聊中的 AI 助手。用用户的语言回答。"], "planning": ["工具选择", "天气优先用 weather，新闻和实时信息用 search。历史只用于补全地点、时间和指代，不继承之前的任务。用户追问漏掉的内容时只补充所问的内容。"], "result": ["工具结果整理", "根据以下工具结果回答，核对日期，资料不足时说明。不要假装执行其他动作。"], "weatherStyle": ["天气解读", "明确城市、目标日期、天气、温度和降水概率。区分预报与当前实况，按需给出出行建议。"], "paint": ["绘图提示词生成", "结合资料写一段适合绘画模型的具体画面提示词，限200字，不含私密信息。"], "paintStyle": ["绘图风格补充", ""], "photo": ["图片识别", "结合用户问题分析图片，只描述可见信息，不确定的地方请说明。"], "document": ["文件阅读", "以文件原文为依据，标明信息缺失，不推测未读取的部分。"], "translateStyle": ["备用翻译", "只返回译文，保留原文格式和专有名词。"], "refine": ["搜索词提炼", "结合上一步结果提取下一步公开检索关键词。"], "next": ["后续工具判断", "只在最新消息明确需要且任务尚未完成时追加工具。"], "participate": ["智能参与", "判断最新消息是否是需要助手参与的提问或请求。"], "memoryStyle": ["记忆摘要", "合并为不超过400字的事实摘要，保留关键结论和待办。"], "helpText": ["帮助回复", "可以直接问天气、搜索新闻、翻译、绘图、识图或读文件。也可以使用 /天气 深圳、/搜索 主题、/画图 描述。说“十分钟后提醒我喝水”可创建提醒，提醒在当前会话公开发送。"]};
+        const templates = {"assistant": ["基础人设", "你是" + LightBot.name + "，轻聊中的 AI 助手。用用户的语言回答。"], "planning": ["工具选择", "天气优先用 weather，新闻和实时信息用 search。历史只用于补全地点、时间和指代，不继承之前的任务。用户追问漏掉的内容时只补充所问的内容。"], "result": ["工具结果整理", "根据以下工具结果回答，核对日期，资料不足时说明。不要假装执行其他动作。"], "weatherStyle": ["天气解读", "明确城市、目标日期、天气、温度和降水概率。区分预报与当前实况，按需给出出行建议。"], "paint": ["绘图提示词生成", "结合资料写一段适合绘画模型的具体画面提示词，限200字，不含私密信息。"], "paintStyle": ["绘图风格补充", ""], "photo": ["图片识别", "结合用户问题分析图片，只描述可见信息，不确定的地方请说明。"], "document": ["文件阅读", "以文件原文为依据，标明信息缺失，不推测未读取的部分。"], "translateStyle": ["备用翻译", "只返回译文，保留原文格式和专有名词。"], "refine": ["搜索词提炼", "结合上一步结果提取下一步公开检索关键词。"], "next": ["后续工具判断", "只在最新消息明确需要且任务尚未完成时追加工具。"], "participate": ["智能参与", "判断最新消息是否是需要助手参与的提问或请求。"], "memoryStyle": ["记忆摘要", "合并为不超过400字的事实摘要，保留关键结论和待办。"], "helpText": ["帮助回复", "可以直接问天气、搜索新闻、翻译、绘图、识图或读文件。也可以使用 /天气 深圳、/搜索 主题、/画图 描述。说“十分钟后提醒我喝水”可创建提醒，提醒在当前会话公开发送。"]};
         btn(h,"提示词",()=>{
-          const p=pop("小沐 · 提示词管理");
+          const p=pop(LightBot.name + " · 提示词管理");
           small(p,"作用于所有会话的新请求。会话人设优先于全局人设。日期、工具格式、隐私约束由系统追加。");
           const fields={}, f=g.features||{};
           const desc=input(p,"全局人设",g.persona,800,true);
@@ -1416,7 +1543,7 @@
         const wrap=div(view,"","surface");wrap.style.padding="16px";
         const h=row(wrap);
         small(h,"内容 "+d.total+" · 图片 "+d.files+" · 举报 "+d.reports+" · 24 小时 AI 调用 "+d.calls,"grow");
-        btn(h,"小沐设置",()=>{
+        btn(h,LightBot.name + "设置",()=>{
           const p=pop("社区 AI");
           const a=el(p,"select");options(a,[["1","开启"],["0","关闭"]],d.config.ai?"1":"0");
           const n=input(p,"每人 24 小时次数（0–100）",String(d.config.quota));n.type="number";
@@ -1437,7 +1564,7 @@
         const add=table(["内容","作者","互动状态","时间","管理"]);
         const kinds={question:"问题",answer:"回答",moment:"动态",article:"文章",poll:"投票",comment:"评论"};
         for(const x of d.entries){
-          add([kinds[x.kind]+" · "+(x.title||x.body).slice(0,55),x.ai?"小沐":x.nick||"已注销",[(x.featured?"精选":""),(x.locked?"关闭":""),x.reports?"举报 "+x.reports:""].join(" "),time(x.born),td=>btn(td,"管理",()=>{
+          add([kinds[x.kind]+" · "+(x.title||x.body).slice(0,55),x.ai?LightBot.name:x.nick||"已注销",[(x.featured?"精选":""),(x.locked?"关闭":""),x.reports?"举报 "+x.reports:""].join(" "),time(x.born),td=>btn(td,"管理",()=>{
            const p=pop("轻问 · #"+x.id),post=x.id;
            const t=input(p,"标题",x.title,150),b=input(p,"正文",x.body,32000,true),tags=input(p,"话题",x.tags,150);
            if(x.reports)div(p,"举报原因 · "+x.reports);
@@ -1665,7 +1792,7 @@
             ? call("assistant", { room: r.id, opts })
             : get(api.rpc("ch_ai_config", { r: r.id, opts }));
         const cfg = await request(null),
-          p = pop("小沐 · MemOS"),
+          p = pop(LightBot.name + " · MemOS"),
           privatePair = r.kind === "dm" && !cfg.direct;
         const note = (t) => {
           const a = document.createElement("div");
@@ -1687,13 +1814,13 @@
             "　" +
             (admin ? r.title : title(r)),
         ).style.color = "#739eff";
-        if (!cfg.running) note("小沐已由后台全局暂停。");
+        if (!cfg.running) note(LightBot.name + "已由后台全局暂停。");
         if (!admin && cfg.enabled) {
           const bar = document.createElement("div");
           bar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
           p.append(bar);
           for (const t of [
-            "@小沐",
+            "@" + LightBot.name,
             ...(cfg.tools ? ["/搜索", "/画图", "/识图"] : []),
             "/帮助",
           ]) {
@@ -1704,22 +1831,22 @@
                 if (room !== r.id) return;
                 close();
                 draft.setSelectionRange(0, 0);
-                insert((t === "@小沐" ? t : "@小沐 " + t) + " ");
+                insert((t === "@" + LightBot.name ? t : "@" + LightBot.name + " " + t) + " ");
               },
               "sub",
             );
           }
           if (cfg.tools && cfg.auto)
             note(
-              "可以直接问天气、新闻，或描述想画的图片，小沐会按需要选择工具。",
+              "可以直接问天气、新闻，或描述想画的图片，" + LightBot.name + "会按需要选择工具。",
             );
           if (cfg.tools)
             note("识图时附带图片或引用图片消息。搜索结果会附上来源链接。");
         }
-        if (!admin && !cfg.direct) btn(p, "单独和小沐聊天", botChat, "sub");
+        if (!admin && !cfg.direct) btn(p, "单独和" + LightBot.name + "聊天", botChat, "sub");
         note(
           privatePair
-            ? "双人私聊仅处理明确 @ 小沐或引用它的消息，不读取历史。回复双方可见。"
+            ? "双人私聊仅处理明确 @" + LightBot.name + " 或引用它的消息，不读取历史。回复双方可见。"
             : "触发后，消息及设定范围内的近期对话会交给 MemOS，启用记忆后会生成摘要。开启工具后，搜索词、附件和译文请求会交给对应服务。",
         );
         if (!cfg.editable) {
@@ -1764,7 +1891,7 @@
           p.append(l);
           return a;
         }
-        add("enabled", "在本会话启用小沐", "checkbox");
+        add("enabled", "在本会话启用 " + LightBot.name, "checkbox");
         if (!privatePair) {
           const mode = add("mode", "回复方式", "select"),
             kw = add("keywords", "触发关键词 · 逗号分隔", "text", 300);
@@ -1806,7 +1933,7 @@
             try {
               await request(opts);
               close();
-              toast("小沐设置已保存");
+              toast(LightBot.name + "设置已保存");
               if (tab === "ai") await query();
             } finally {
               saveBot.disabled = false;
@@ -1818,8 +1945,12 @@
 
       function profile(x) {
         if (x.id === botId) {
-          const d = pop("小沐 · AI 助手");
-          small(d, "系统账号 · 在会话管理中为各会话单独配置。");
+          const d = pop("机器人资料");
+          const face = botSummary(d);
+          LightBot.load().then(() => {
+            if (d.isConnected) LightBot.show(face, LightBot.avatar);
+          }).catch(() => {});
+          small(d, "系统账号 · 可在「AI 机器人」中修改资料。");
           btn(d, "查看发言", () => navigate("messages", { person: botId }));
           return;
         }
@@ -1883,7 +2014,7 @@
           room = x.id,
           g = x.kind === "group",
           v = revision;
-        btn(p, "✦ 小沐 · AI 助手设置", () => botPanel(x), "on");
+        btn(p, LightBot.name + " · AI 助手设置", () => botPanel(x), "on");
         small(
           p,
           "创建 " +
@@ -2180,4 +2311,3 @@
         clearTimeout(idle);
         logout();
       });
-    

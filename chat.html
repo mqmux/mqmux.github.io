@@ -13,6 +13,13 @@
     <link rel="stylesheet" href="./compose.css?v=home2">
     <link rel="stylesheet" href="./room-pages.css?v=home1">
   <style>
+.botCard{justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere;gap:12px}
+.botCard small,.rpInfo small{display:block;margin-top:4px;white-space:pre-wrap}
+.rpMenu a span.cut{max-width:calc(100% - 31px)}
+.rpTitle{overflow-wrap:anywhere}
+.rpCard .sub[data-chat-bot-label]{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#aiProgress{max-width:calc(100% - 32px)}
+#aiProgress b{max-width:60%}
 .messageFlyout{position:fixed;z-index:10000;width:224px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);box-shadow:0 5px 22px #0003,0 1px 4px #0002;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;outline:none}
 .messageFlyout .emojis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0}
 .messageFlyout button{display:flex;align-items:center;justify-content:flex-start;gap:11px;width:100%;min-width:0;padding:0 11px;height:34px;border:0;border-radius:6px;background:transparent;font-size:14px;font-weight:400;color:inherit}
@@ -58,7 +65,7 @@
         </header>
         <div id="notice" hidden></div>
         <div id="stream" class="grow scroll"></div>
-        <div id="aiProgress" role="status" aria-live="polite" hidden><b>✦ 小沐</b><span></span></div><div id="typing" class="stamp" style="margin: 0 0 4px"></div>
+        <div id="aiProgress" role="status" aria-live="polite" hidden><b class="cut"></b><span></span></div><div id="typing" class="stamp" style="margin: 0 0 4px"></div>
         <footer>
           <button id="newer" hidden>↓ 回到最新</button>
           <div id="mentions" role="listbox" aria-label="提及成员" hidden></div><div id="extra"></div>
@@ -83,11 +90,11 @@
     <div id="toast" hidden></div>
     <section hidden id="forum"></section>
 <script src="./vendor.js?v=q2"></script>
-<script src="./common.js?v=q9"></script>
-<script src="./editor.js?v=home2"></script>
+<script src="./common.js?v=bot1"></script>
+<script src="./editor.js?v=bot1"></script>
 <script src="./profile.js?v=home2"></script>
 <script src="./compose.js?v=home2"></script>
-<script src="./room-pages.js?v=home2"></script>
-<script src="./ask.js?v=home2"></script>
-<script src="./chat.js?v=home2"></script>
+<script src="./room-pages.js?v=bot1"></script>
+<script src="./ask.js?v=bot1"></script>
+<script src="./chat.js?v=bot1"></script>
 </body></html>

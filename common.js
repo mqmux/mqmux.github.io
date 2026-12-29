@@ -17,10 +17,66 @@ window.loadPortraitImage = function(img, src) {
     img.dispatchEvent(new Event("error"));
   }
 };
+const lightBase="https://ozxwicvztlodsyddhcdz.supabase.co";
+const lightPublishable="sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS";
+window.LightBot=(()=>{
+  let pending,loaded=false,version=0;
+  const bot={
+    name:"小沐",bio:"MemOS · AI 助手，发送 /帮助 查看用法",avatar:"",
+    apply(data){
+      if(!data||typeof data!=="object")return;
+      const changes=["name","bio","avatar"].filter(k=>typeof data[k]==="string"&&
+        (k!=="name"||data[k].trim())&&bot[k]!==data[k]);
+      if(!changes.length)return;
+      ++version;
+      for(const key of changes)bot[key]=data[key];
+      window.dispatchEvent(new Event("lightbotchange"));
+    },
+    show(node,avatar=bot.avatar){
+      node.textContent="✦";
+      if(!avatar)return;
+      const img=document.createElement("img");
+      img.alt="";img.style.cssText="display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit";
+      img.onerror=()=>{if(img.parentNode===node)node.textContent="✦"};
+      node.replaceChildren(img);
+      window.loadPortraitImage(img,avatar);
+    },
+    load(force=false){
+      if(!force&&pending)return pending;
+      if(!force&&loaded)return Promise.resolve(bot);
+      const request=++version;
+      const task=(async()=>{
+        try{
+          let data;
+          if(window.Light?.api){
+            const result=await Light.api.rpc("ch_bot_profile");
+            if(result.error)return bot;
+            data=result.data;
+          }else{
+            const res=await fetch(lightBase+"/rest/v1/rpc/ch_bot_profile",{
+              method:"POST",headers:{apikey:lightPublishable,"Content-Type":"application/json"},body:"{}"
+            });
+            if(!res.ok)return bot;
+            data=await res.json();
+          }
+          if(request===version&&typeof data?.name==="string"){
+            loaded=true;
+            bot.apply(data);
+          }
+        }catch{/* Keep the current identity if the public profile is unavailable. */}
+        return bot;
+      })();
+      pending=task;
+      task.finally(()=>{if(pending===task)pending=null});
+      return task;
+    }
+  };
+  return bot;
+})();
 if (window.supabase) window.Light=(()=>{
   const api = supabase.createClient(
-    "https://ozxwicvztlodsyddhcdz.supabase.co",
-    "sb_publishable_HNLTvNRxSsJpXBzPMErdjA_z7LqGisS",
+    lightBase,
+    lightPublishable,
     { auth: { storageKey: "light-chat-v1" } },
   );
 function mailForm({div,el,btn,field},p,bind,reset,done){

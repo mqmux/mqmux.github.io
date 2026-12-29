@@ -3,6 +3,15 @@ Light.ask=ctx=>{
  const root=$("forum"),types={question:"提问",answer:"回答",article:"文章",moment:"动态",poll:"投票",comment:"评论"};
  const modes={recommend:"推荐",new:"最新",hot:"热榜",following:"关注",unanswered:"待回答",question:"问答",article:"文章",moment:"动态",poll:"投票",mine:"我的创作",save:"我的收藏",watch:"关注的问题",view:"浏览历史"};
  let version=0,unread=0,live,can=false;
+ const assistantName=()=> "✦ "+LightBot.name+" · AI";
+ function refreshBot(){
+   for(const node of root.querySelectorAll(".askBotAuthor"))node.textContent=assistantName();
+   for(const node of root.querySelectorAll(".askBotFace"))LightBot.show(node);
+   for(const node of root.querySelectorAll(".askBotAction"))node.textContent="✦ "+LightBot.name;
+   for(const node of root.querySelectorAll(".askBotEditor"))node.textContent="✦ "+LightBot.name+"助手";
+ }
+ window.addEventListener("lightbotchange",refreshBot);
+ LightBot.load();
  const dt=t=>new Date(t).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
  const call=async(op,data={})=>{
   const {data:v,error:e}=await api.rpc("ask_api",{p:{...data,op}});
@@ -59,7 +68,7 @@ Light.ask=ctx=>{
  const link=x=>location.origin+location.pathname+"#post/"+x.id;
  async function ai(action,text,id){
   const {data,error}=await api.functions.invoke("light-ask",{body:{action,text:text.slice(0,12000),id}});
-  if(error||!data?.text)throw Error(error?.context?.status===429?"AI 次数已用完或已关闭":"小沐暂时无法回复，请稍后重试");
+  if(error||!data?.text)throw Error(error?.context?.status===429?"AI 次数已用完或已关闭":LightBot.name+"暂时无法回复，请稍后重试");
   return action==="回答"?data:data.text
  }
  let seedDraft=null;
@@ -91,12 +100,12 @@ Light.ask=ctx=>{
    im.onclick=()=>{z=z===1?2:1;im.style.transform="scale("+z+")"}
  }
  async function assistant(x,action){
-  const d=pop("✦ 小沐 · "+action),input=el(d,"textarea");input.placeholder="输入想追问的内容";input.hidden=action!=="追问";
+  const d=pop("✦ "+LightBot.name+" · "+action),input=el(d,"textarea");input.placeholder="输入想追问的内容";input.hidden=action!=="追问";
   const out=div(d,"qCard");const run=async()=>{
-    runBtn.disabled=true;out.textContent="小沐正在思考…";try{
+    runBtn.disabled=true;out.textContent=LightBot.name+"正在思考…";try{
       const more=action==="综合回答"?(await call("read",{id:x.id})).rows.filter(v=>v.kind==="answer").map(v=>v.body).join("\n"):"";
       const result=await ai(action,[input.value,x.title,x.body,more].join("\n"),x.id);const text=result.text||result;textProof=result.proof;out.replaceChildren();rich(out,text,true);
-      if(action==="回答")btn(out,"发布为小沐回答",async()=>{await get(api.functions.invoke("light-ask",{body:{action:"发布",id:x.id,proof:textProof}}));close();post(x.id)},"solid")
+      if(action==="回答")btn(out,"发布为"+LightBot.name+"的回答",async()=>{await get(api.functions.invoke("light-ask",{body:{action:"发布",id:x.id,proof:textProof}}));close();post(x.id)},"solid")
     }catch(e){out.textContent=e.message}finally{runBtn.disabled=false}
   };
   let textProof;
@@ -138,13 +147,15 @@ Light.ask=ctx=>{
  }
  function card(p,x,detail=false,parent,onMark){
   const box=div(p,"qCard"),h=div(box,"qHead"),id=x.id,mine=x.author&&x.author===user()?.id;
-  const by=x.ai?"✦ 小沐 · AI":x.nick||"已注销用户";
+  const by=x.ai?assistantName():x.nick||"已注销用户";
   const href=x.author&&!x.ai?(mine?"me":"user/"+x.author):null;
   const avatar=href?tag(nav(h,by[0],href,"qAva"),by+"的主页"):div(h,"qAva",by[0]);
-  if(!x.ai&&/^data:image\/(webp|png|jpeg);base64,/i.test(x.avatar)){
+  if(x.ai){
+    avatar.classList.add("askBotFace");LightBot.show(avatar);
+  }else if(/^data:image\/(webp|png|jpeg);base64,/i.test(x.avatar)){
     avatar.replaceChildren();ctx.renderPortrait(avatar,x.avatar,"qPortrait",by[0])
   }
-  if(href)nav(h,by,href,"qAuthor");else div(h,"",by);
+  if(href)nav(h,by,href,"qAuthor");else div(h,x.ai?"askBotAuthor cut":"",by);
   div(h,"qKind",types[x.kind]+(x.featured?" · 精选":"")+(parent?.accepted===id?" · 已采纳":"")+(x.locked?" · 已关闭":""));
   const stamp=el(h,"time","", (Date.parse(x.born)>Date.now()?"待发布 ":"")+dt(x.born)+(x.edited?" 已编辑":""));
   stamp.dateTime=x.born;stamp.title=new Date(x.born).toLocaleString("zh-CN");
@@ -192,10 +203,10 @@ Light.ask=ctx=>{
     }
     btn(actions,x.kind==="question"?"写评论":"回复",()=>compose("comment",x),x.kind==="question"?"":"qOn");
     if(parent?.author===user()?.id&&x.kind==="answer")btn(actions,"采纳",async()=>{await call("accept",{id:parent.id,answer:id});route(true)});
-    btn(actions,"✦ 小沐",()=>{
-      const p=pop("小沐 · 阅读助手");
+    btn(actions,"✦ "+LightBot.name,()=>{
+      const p=pop(LightBot.name+" · 阅读助手");
       for(const k of ["总结","追问","翻译","联网查证",...(x.kind==="question"?["回答","综合回答"]:[])])btn(p,k,()=>assistant(x,k),"sub")
-    })
+    },"sub askBotAction")
   }
   const menuButton=btn(bar,"",()=>{
     const d=pop("内容操作");
