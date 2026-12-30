@@ -1574,7 +1574,7 @@
            btn(actions,x.locked?"恢复回复":"关闭回复",()=>manageAsk("lock",{post}));
            if(x.reports)btn(actions,"处理完毕",()=>manageAsk("clear",{post}));
            if(x.author)btn(actions,x.muted?"解除社区禁言":"社区禁言",()=>manageAsk("mute",{person:x.author}));
-           btn(actions,"查看原文",()=>window.open("./chat.html#post/"+post,"_blank","noopener"));
+           btn(actions,"查看原文",()=>window.open("./index.html#post/"+post,"_blank","noopener"));
            btn(actions,"删除",()=>{const box=pop("确认永久删除");div(box,"关联的所有回答与评论也会删除。");btn(box,"确认删除",()=>manageAsk("delete",{post}),"danger")},"danger")
           },"on")])
         }

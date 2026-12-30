@@ -482,7 +482,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
     .row progress{max-width:45%}
   </style>
   <aside>
-    <a href="/">←　Note</a>
+    <a href="./note.html">←　Note</a>
     <nav id="nav"></nav>
   </aside>
   <main>
@@ -725,7 +725,7 @@ dialog.note-ask::backdrop{background:#030508ab;backdrop-filter:blur(3px)}
       url = (f) => SUPABASE_URL + storage + "public/files/" + path(f.name),
       link = (b) =>
         location.origin +
-        "/?u=" +
+        "/note.html?u=" +
         encodeURIComponent(b.user_id) +
         "&n=" +
         encodeURIComponent(b.conversation_id),
