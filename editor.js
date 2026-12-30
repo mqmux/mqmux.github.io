@@ -76,6 +76,12 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
    initial=JSON.parse(lastRaw||"{}")||{};
  }catch{}
  const editing=kind==="edit",reply=["comment","answer"].includes(kind),poll=kind==="poll";
+ const hasAudience=!reply&&(!editing||!x.parent)&&["question","article","moment","poll"].includes(editing?x.kind:kind);
+ const originalPrivate=hasAudience&&editing&&x.is_private===true;
+ // A public draft from before the server post became private cannot make it public again.
+ const restoreAudience=typeof initial.is_private==="boolean"&&
+   (!originalPrivate||initial.is_private||initial.was_private===true);
+ let onlyMe=hasAudience&&(restoreAudience?initial.is_private:originalPrivate);
  const existing=!!(initial.body||initial.title||initial.tags||initial.options||initial.photos?.length);
  const incoming=typeof seed==="string"?{body:seed}:seed;
  const original={body:editing?x.body:"",title:editing?x.title:""};
@@ -84,6 +90,34 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
  const modes=div(top,"qTools qModes");
  const counter=div(top,"qInfo grow cwCount");
  const status=div(top,"qInfo cwStatus");
+ const audience=hasAudience&&div(top,"cwAudience");
+ const reveal=originalPrivate&&div(d,"cwReveal","保存后，其他人也能看到这条内容。");
+ if(reveal)reveal.setAttribute("role","status");
+ if(audience){
+   el(audience,"span","qInfo","可见范围");
+   const group=div(audience,"cwAudienceChoices");
+   group.setAttribute("role","group");group.setAttribute("aria-label","可见范围");
+   for(const [value,label,path] of [
+     [false,"公开","M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3c5 4.5 5 13.5 0 18-5-4.5-5-13.5 0-18Z"],
+     [true,"仅自己可见","M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 14v3"]
+   ]){
+     const button=btn(group,label,()=>{
+       if(onlyMe===value||saving)return;
+       onlyMe=value;updateAudience();cache();
+     });
+     button.value=String(value);
+     button.insertAdjacentHTML("afterbegin",'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>');
+   }
+ }
+ function updateAudience(){
+   if(!audience)return;
+   for(const button of audience.querySelectorAll("button"))
+     button.setAttribute("aria-pressed",String(button.value===String(onlyMe)));
+   if(reveal)reveal.hidden=onlyMe;
+   if(editing)publish.textContent=originalPrivate&&!onlyMe?"保存并公开":"保存修改";
+   else if(!scheduleBox.hidden)publish.textContent=onlyMe?"定时私密发布":"确认定时";
+   else publish.textContent=onlyMe?"私密发布":"发布";
+ }
  const notice=div(d,"cwNotice");notice.hidden=true;
  const conflict=div(d,"cwNotice");conflict.hidden=true;conflict.setAttribute("role","alert");
  el(conflict,"span","grow","本机草稿已在其他页面更改或删除，已暂停提交。请先复制当前内容，再重新载入。");
@@ -149,7 +183,9 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
  const uploading=()=>job && transfers.get(key)===job;
  function snap(){
    const choices=[...options.querySelectorAll("input")].map(a=>a.value);
-   return {body:body.value,title:title.value,tags:tags.value,choices,options:choices.some(Boolean)?choices.join("|"):"",deadline:deadline.value,multi:!!multi.selectedIndex,publish:schedule.value,photos};
+   const data={body:body.value,title:title.value,tags:tags.value,choices,options:choices.some(Boolean)?choices.join("|"):"",deadline:deadline.value,multi:!!multi.selectedIndex,publish:schedule.value,photos,is_private:onlyMe};
+   if(editing&&hasAudience)data.was_private=originalPrivate;
+   return data;
  }
  function count(){counter.textContent=body.value.length.toLocaleString()+" 字"}
  function pause(){
@@ -232,7 +268,7 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
    images.replaceChildren();
    for(const path of editing?x.photos||[]:photos){
      const box=div(images,"cwImage"),img=el(box,"img");
-     img.src=api.storage.from("light-ask").getPublicUrl(path).data.publicUrl;
+     Light.askPhoto(img,path);
      img.alt="配图 "+images.children.length;
      if(!editing){
        const remove=btn(box,"×",()=>{photos=photos.filter(v=>v!==path);paint();cache()});
@@ -293,10 +329,11 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
  assist.setAttribute("aria-expanded","false");
  let timing;
  function updateSchedule(){
-   if(!timing)return;
-   timing.setAttribute("aria-pressed",String(!scheduleBox.hidden));
-   timing.textContent=scheduleBox.hidden?"定时发布":"取消定时";
-   publish.textContent=scheduleBox.hidden?"发布":"确认定时";
+   if(timing){
+     timing.setAttribute("aria-pressed",String(!scheduleBox.hidden));
+     timing.textContent=scheduleBox.hidden?"定时发布":"取消定时";
+   }
+   updateAudience();
  }
  if(!editing){
   btn(attachments,"＋ 图片",()=>files.click()).title="粘贴、拖入或选择图片，最多 9 张，每张限 5 MB";
@@ -352,7 +389,7 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
    tags.value=deadline.value=schedule.value="";
    scheduleBox.hidden=true;multi.selectedIndex=0;setOptions([]);
    clear.hidden=false;notice.hidden=question.hidden=true;
-   photos=[];paint();switchMode("编辑");updateSchedule();count();
+   onlyMe=originalPrivate;photos=[];paint();switchMode("编辑");updateSchedule();count();
    status.textContent="草稿已清空";tip.textContent="";
  },"cwDanger");
  div(bar,"grow");
@@ -360,6 +397,7 @@ Light.write=({d,kind,x,user,div,el,btn,rich,ai,save,toast,seed,api,goto,draftsSt
    if(saving)return;
    if(uploading())return toast("请等待图片上传完成");
    const a=snap();
+   if(editing)delete a.photos;
    if(!title.hidden&&!a.title.trim()){title.focus();return toast("请填写标题")}
    if(!a.body.trim()){switchMode("编辑");body.focus();return toast("请填写正文")}
    if(a.body.length>32000 || a.title.length>150)return toast("标题最多 150 字，正文最多 32,000 字");

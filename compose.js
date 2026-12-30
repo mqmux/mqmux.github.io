@@ -79,7 +79,7 @@ Light.composer = ctx => {
         const time = item.updated && new Date(item.updated).toLocaleString("zh-CN",{
           month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"
         });
-        el(link,"span","qInfo",[types[kind] || labels[kind],time,item.photos?.length ? item.photos.length+" 张图片" : ""].filter(Boolean).join(" · "));
+        el(link,"span","qInfo",[types[kind] || labels[kind],item.is_private===true?"仅自己可见":"",time,item.photos?.length ? item.photos.length+" 张图片" : ""].filter(Boolean).join(" · "));
         const full=div(section,"cwFull");full.hidden=true;
         const toggle=btn(line,"查看全文",()=>{
           if(!owns(uid))return;
@@ -173,7 +173,7 @@ Light.composer = ctx => {
       if(!page.isConnected || !owns(account.id)) return;
       if(!x || kind==="edit" && (x.author!==account.id || x.ai)) return recover("内容不存在或不可编辑");
       if(kind!=="edit"){
-        if(x.locked || Date.parse(x.born)>Date.now() || (kind==="answer" && x.kind!=="question")) return recover("该内容暂不接受回复");
+        if(x.is_private || x.locked || Date.parse(x.born)>Date.now() || (kind==="answer" && x.kind!=="question")) return recover("该内容暂不接受回复");
         const context = div(page,"cwContext");
         el(context,"span","qInfo",kind==="answer"?"回答问题":"回复 "+(x.nick||"原文"));
         el(context,"strong","",heading(x));

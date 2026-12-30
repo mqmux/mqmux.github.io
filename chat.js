@@ -661,7 +661,7 @@ function nav() {
           "grow cut",
           saved
             ? "[草稿] " + saved
-            : (m.quiet ? "静音 · " : "") + (f.preview || (isTransfer(r)?"给自己发送消息和文件":"开始聊天")),
+            : (m.quiet ? "静音 · " : "") + (Light.shareLabel(f.preview) || (isTransfer(r)?"给自己发送消息和文件":"开始聊天")),
         );
         if (saved) l.firstElementChild.classList.add("draftFlag");
         if (f.unread)
@@ -704,6 +704,20 @@ function nav() {
             : "暂无匹配的会话",
       );
   }
+  function linkPerson(face,peer) {
+    if(!peer||peer===botId)return;
+    face.setAttribute("role","button");
+    face.setAttribute("aria-label","查看个人主页");
+    face.tabIndex=0;
+    face.style.cursor="pointer";
+    face.onclick=()=>person(peer);
+    face.onkeydown=e=>{
+      if(e.key==="Enter"||e.key===" "){e.preventDefault();face.click()}
+    };
+  }
+  function linkRoomFace(face,r){
+    if(r.kind==="dm"&&!isTransfer(r))linkPerson(face,other(r.id));
+  }
   function header() {
     const r = current();
     if (!r) return;
@@ -711,16 +725,7 @@ function nav() {
     p.replaceChildren();
     const face=avatar(p,r), transfer=isTransfer(r);
     $("users").hidden=aiBtn.hidden=mentionButton.hidden=transfer;
-    if(r.kind==="dm"&&!transfer){
-      const peer=other(r.id);
-      face.setAttribute("role","button");
-      face.setAttribute("aria-label","查看个人主页");
-      face.tabIndex=0;
-      face.onclick=()=>person(peer);
-      face.onkeydown=e=>{
-        if(e.key==="Enter"||e.key===" "){e.preventDefault();face.click()}
-      };
-    }
+    linkRoomFace(face,r);
     const h = div(p, "grow");
     if(r.expires&&r.kind!=="dm")el(h,"small","qTemp","临时 · "+remaining(r.expires)+" 后解散");
     el(h, "h2", "cut", title(r)+(aiState?.running&&aiState.enabled&&!aiState.direct?"  ·  ✦ "+LightBot.name:""));
@@ -1274,22 +1279,25 @@ function nav() {
       ? "原消息不可用"
       : x.recalled
         ? "消息已撤回"
-        : x.body || x.filename;
+        : Light.shareLabel(x.body) || x.filename;
   }
+  // A shared chat message is a reference. Resolve text and photos with current access.
+  const sharedPost=/^\[轻问 #([1-9]\d{0,14})\] [\s\S]*?\r?\n(https?:\/\/\S+?#post\/\1)\s*$/;
+  const safeMessage=text=>String(text||"").replace(sharedPost,"[轻问 #$1] 轻问分享\n$2");
+  Light.shareLabel=text=>/^\[轻问 #[1-9]\d*\] /.test(text||"")?"[轻问分享]":text;
   const cardCache=new Map();
   function articleInfo(id){
     const key=me.id+":"+id,old=cardCache.get(key);
-    if(old&&old.until>Date.now())return old.task;
+    if(old)return old;
     const task=get(api.rpc("ask_api",{p:{op:"read",id}})).then(data=>{
       const v=data.rows.find(row=>Number(row.id)===id);
-      if(!v)return null;
+      if(!v||v.is_private||Date.parse(v.born)>Date.now())return null;
       const plain=(v.body||"").replace(/!?\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/[#>*_~`|]/g,"").replace(/\s+/g," ").trim();
       return {title:v.title||plain.slice(0,48),summary:v.title?plain.slice(0,130):plain.slice(48,178),
         kind:({article:"文章",question:"提问",moment:"动态",poll:"投票",answer:"回答",comment:"评论"})[v.kind]||"分享",
         ai:v.ai||v.author===botId,author:v.nick||"轻问用户",cover:v.photos?.[0]};
-    }).catch(()=>{cardCache.delete(key);return undefined});
-    if(cardCache.size>=80)cardCache.delete(cardCache.keys().next().value);
-    cardCache.set(key,{task,until:Date.now()+180000});
+    }).catch(()=>undefined).finally(()=>{if(cardCache.get(key)===task)cardCache.delete(key)});
+    cardCache.set(key,task);
     return task;
   }
   const previews=new WeakMap();
@@ -1300,7 +1308,7 @@ function nav() {
       previews.delete(item.target);
     }
   },{rootMargin:"280px"});
-  function shareCard(bubble,id,title){
+  function shareCard(bubble,id){
     bubble.classList.add("sharedPost");
     const card=el(bubble,"a","postLink");
     card.href="#post/"+id;
@@ -1308,7 +1316,7 @@ function nav() {
     const type=el(top,"span","","分享");
     el(top,"span","postArrow","↗");
     const line=div(card,"postLine"),copy=div(line,"postCopy");
-    const heading=el(copy,"strong","",title);
+    const heading=el(copy,"strong","","轻问分享");
     const summary=div(copy,"postSummary","点击查看原文");
     const art=div(line,"postArt","问");
     previews.set(card,async()=>{
@@ -1325,11 +1333,14 @@ function nav() {
       if(data.cover){
         const img=el(art,"img");
         img.alt="";img.onerror=()=>img.remove();
-        img.src=api.storage.from("light-ask").getPublicUrl(data.cover).data.publicUrl;
+        Light.askPhoto(img,data.cover);
       }
     });
     watchCards.observe(card);
   }
+  window.addEventListener("hashchange",()=>{
+    if(me&&inChat()&&stream.querySelector(".postLink")){cardCache.clear();paint()}
+  });
   const recentRecalls=new Map();
   function paint() {
     if (!room) return;
@@ -1432,8 +1443,8 @@ function nav() {
         if(q?.sender===botId)botText(quote,name=>name+"："+compactLabel(q).slice(0,50));
       }
       if (x.attachment) fileView(bubble, x, photos.get(line.id));
-      const shared=!x.attachment&&/^\[轻问 #([1-9]\d{0,14})\] ([\s\S]*?)\r?\nhttps?:\/\/\S+?#post\/\1\s*$/.exec(x.body||"");
-      if(shared)shareCard(bubble,Number(shared[1]),shared[2]);
+      const shared=!x.attachment&&sharedPost.exec(x.body||"");
+      if(shared)shareCard(bubble,Number(shared[1]));
       else if (x.body) rich(x.attachment ? div(bubble, "caption") : bubble, x.body,x.sender===botId);
       bubble.oncontextmenu = (e) => {
         if (!getSelection().toString()) {
@@ -1451,7 +1462,7 @@ function nav() {
       const faceButton=tool(ops,"face","表情回应",()=>actions(x,faceButton,true));
       if (x.body)
         tool(ops, "copy", "复制文字", async () => {
-          await navigator.clipboard.writeText(x.body);
+          await navigator.clipboard.writeText(safeMessage(x.body));
           toast("已复制");
         });
       const moreButton=tool(ops,"more","消息操作",()=>actions(x,moreButton));moreButton.classList.add("more");
@@ -1587,9 +1598,9 @@ function nav() {
       btn(d, "转发文字", () => {
         const menu = pop("选择会话");
         function destination(name,id){
-          btn(menu,name,()=>ask("转发到 "+name,x.body.slice(0,100),async()=>{
+          btn(menu,name,()=>ask("转发到 "+name,safeMessage(x.body).slice(0,100),async()=>{
             const r=id || await transferRoom();
-            await get(api.rpc("ch_send",{r,msg:x.body,token:crypto.randomUUID()}));
+            await get(api.rpc("ch_send",{r,msg:safeMessage(x.body),token:crypto.randomUUID()}));
             toast("已转发");
             refresh(true);
           }),"sub",id?"":"transfer");
@@ -2333,7 +2344,8 @@ let typingAt = 0;
         const id = m.person;
         if ((mention&&id===botId)||!nick(id).toLowerCase().includes(term)) continue;
         const d = div(list, "member");
-        av(d, id);
+        const memberFace=av(d,id);
+        if(!mention)linkPerson(memberFace,id);
         btn(
           d,
           nick(id) + (r.owner_id === id ? " · 群主" : ""),
@@ -2524,7 +2536,7 @@ function botChat(){return enter(rpc("dm",{target:botId}))}
   const roomPages=Light.roomPages({
     el,div,btn,field,ask,promptBox,close,toast,icon,avatar,nick,date,roomTitle,botText,botId,isTransfer,
     user:()=>me,rooms:()=>rooms,mine,group,completed,roomAction,api,table,get,rpc,sync,
-    showMembers,botPanel,go:jump,seen,
+    showMembers,botPanel,go:jump,seen,linkRoomFace,
     resumeRoom:async id=>{
       if(!mine(id))return;
       if(room!==id)await openRoom(id);

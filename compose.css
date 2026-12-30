@@ -33,6 +33,12 @@
 .cwContext strong {display:block; margin-top:4px; font-size:16px; white-space:normal; overflow-wrap:anywhere}
 .cwEditorTop {min-height:58px; border-block-end:1px solid var(--line); padding:10px 0; gap:18px}
 .cwCount {text-align:right; white-space:nowrap}
+.cwAudience,.cwAudienceChoices {display:flex; align-items:center; gap:10px; flex:none}
+.cwAudienceChoices {padding:3px; gap:2px; border-radius:10px; background:var(--chip)}
+#forum .cwAudienceChoices button {gap:6px; padding:6px 11px; font-size:13px; line-height:20px; color:var(--muted); border-radius:7px}
+#forum .cwAudienceChoices button[aria-pressed=true] {color:var(--blue); background:var(--bg); font-weight:600; box-shadow:0 1px 4px #171d3415}
+.cwAudienceChoices svg {width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.cwReveal {padding:10px 12px; margin-top:12px; font-size:14px; background:var(--chip); border-left:3px solid #dc8e25; border-radius:8px}
 #forum .cwPaper .qModes {padding:3px; background:var(--chip); border-radius:9px}
 #forum .cwPaper .qModes button {padding:5px 14px; border-radius:7px}
 #forum .cwPaper .qModes button.qOn {color:var(--blue); background:var(--bg); box-shadow:0 1px 4px #171d3410}
@@ -91,6 +97,8 @@
   .cwPaper {padding:0 13px}
   .cwEditorTop {min-height:50px; gap:6px; flex-wrap:wrap; padding:8px 0}
   .cwEditorTop .qInfo {font-size:12px}
+  .cwAudience {flex-basis:100%; gap:4px; justify-content:space-between}
+  #forum .cwAudienceChoices button {padding:7px 9px; gap:4px}
   #forum .cwPaper .qModes button {padding:5px 11px}
   #forum .cwPage .cwTitle {font-size:20px; padding:1px}
   #forum .cwPage .qFormats {padding:0 0 5px}

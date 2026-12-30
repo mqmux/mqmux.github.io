@@ -1,8 +1,8 @@
 "use strict";
-window.loadPortraitImage = function(img, src) {
+window.loadPortraitImage = function(img, src, max=65536) {
   try {
     const match = /^data:image\/(webp|png|jpeg);base64,/i.exec(src);
-    if (!match || src.length > 65536) throw Error("Invalid portrait");
+    if (!match || src.length > max) throw Error("Invalid portrait");
     const bytes = Uint8Array.from(atob(src.slice(match[0].length)), c => c.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], {type:"image/"+match[1]}));
     const release = () => {
@@ -269,4 +269,45 @@ return {api,mailForm,login({$,app,div,btn,el,field,invite,get,start,recovery,exp
     };
   }
 return login;}};
+})();
+// The same access check applies to drafts, community images and chat card previews.
+if (window.Light) Light.askPhoto=(()=>{
+  const active=new Map();
+  async function display(img) {
+    const state=active.get(img);
+    if(!state||state.started||!img.isConnected)return;
+    state.started=true;
+    observer?.unobserve(img);
+    try{
+      const {data,error}=await Light.api.storage.from("light-ask").download(state.path);
+      if(error||!(data instanceof Blob))throw Error("photo");
+      if(active.get(img)!==state||!img.isConnected)return;
+      state.url=URL.createObjectURL(data);
+      img.src=state.url;
+    }catch{
+      if(active.get(img)===state){
+        img.alt="配图不可用";
+        img.dispatchEvent(new Event("error"));
+      }
+    }
+  }
+  const observer=window.IntersectionObserver?new IntersectionObserver(items=>{
+    for(const item of items)if(item.isIntersecting)display(item.target);
+  },{rootMargin:"450px"}):null;
+  function release(img){
+    const prev=active.get(img);
+    if(prev?.url)URL.revokeObjectURL(prev.url);
+    observer?.unobserve(img);active.delete(img);
+  }
+  const cleanup=new MutationObserver(records=>{
+    if(!records.some(r=>r.removedNodes.length))return;
+    for(const img of active.keys())if(!img.isConnected)release(img);
+    if(!active.size)cleanup.disconnect();
+  });
+  return (img,path)=>{
+    release(img);
+    active.set(img,{path});
+    cleanup.observe(document.documentElement,{childList:true,subtree:true});
+    if(observer)observer.observe(img);else queueMicrotask(()=>display(img));
+  };
 })();

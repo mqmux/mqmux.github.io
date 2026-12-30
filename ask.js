@@ -15,7 +15,10 @@ Light.ask=ctx=>{
  const dt=t=>new Date(t).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
  const call=async(op,data={})=>{
   const {data:v,error:e}=await api.rpc("ask_api",{p:{...data,op}});
-  if(e)throw Error(({locked:"讨论已关闭",vote:"投票已截止或选项无效",rate:"发布过于频繁",blocked:"已屏蔽", "account required":"仅正式账号可参与"})[e.message]||"操作未完成，请刷新重试");return v;
+    if(e)throw Error(({locked:"讨论已关闭",vote:"投票已截止或选项无效",rate:"发布过于频繁",blocked:"已屏蔽", "account required":"仅正式账号可参与",
+      "private entry":"内容已设为仅自己可见","visibility changed":"可见范围在其他设备上改过了，请刷新后核对草稿",
+      "home fields":"请核对主页主题、短句和标签","home cover":"封面图片格式或大小不合适，请重新选择","photo":"配图已失效或已被使用，请重新上传"
+    })[e.message]||"操作未完成，请刷新重试");return v;
  };
  const goto=h=>{close();if(location.hash==="#"+h)route();else location.hash=h};
  function chat(){close();location.hash="chat";root.hidden=true;document.body.classList.remove("reading");requestAnimationFrame(ctx.seen)}
@@ -43,6 +46,7 @@ Light.ask=ctx=>{
    return a;
  }
  const paths={
+   lock:"M6 10V7a6 6 0 0 1 12 0v3M4 10h16v11H4zM12 14v3",
    paper:"M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4",
    user:"M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2",
    compass:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M16 8l-2.4 5.6L8 16l2.4-5.6z",
@@ -87,6 +91,7 @@ Light.ask=ctx=>{
    compose("article",null,text)
  };
  async function share(x){
+  if(x.is_private||Date.parse(x.born)>Date.now())return;
   const p=pop("分享轻问");
   btn(p,"复制分享链接",async()=>{await navigator.clipboard.writeText(link(x));toast("链接已复制")},"solid");
   const me=user();
@@ -101,7 +106,7 @@ Light.ask=ctx=>{
         send.disabled=true;
         try{
           const id=roomId||await rpc("self");
-          await get(api.rpc("ch_send",{r:id,msg:"[轻问 #"+x.id+"] "+heading(x)+"\n"+link(x),token}));
+          await get(api.rpc("ch_send",{r:id,msg:"[轻问 #"+x.id+"] 轻问分享\n"+link(x),token}));
           if(d.isConnected&&d.closest("dialog")?.open)close();
           toast("已发送");
           if(personal)ctx.sync().catch(()=>{});
@@ -134,11 +139,11 @@ Light.ask=ctx=>{
    div(list,"qInfo",x.votes+" 人投票 · "+(x.multi?"多选":"单选")+" · "+(end?"已结束":dt(x.deadline)+" 截止"));
    x.options.forEach((t,i)=>{
     const row=el(list,"label"),input=el(row,"input");input.type=x.multi?"checkbox":"radio";input.name="vote"+x.id;input.value=i;
-    input.checked=x.mine.vote?.split(",").includes(String(i))||false;input.disabled=voted||end||!can;
+    input.checked=x.mine.vote?.split(",").includes(String(i))||false;input.disabled=voted||end||!can||x.is_private||Date.parse(x.born)>Date.now();
     const percent=Math.round(100*(x.counts?.[i]||0)/Math.max(x.votes,1));
     div(row,"grow",String(t));div(row,"qInfo",percent+"%");row.style.background="linear-gradient(90deg,var(--sel) "+percent+"%,var(--chip) "+percent+"%)";
    });
-   if(!voted&&!end&&can)btn(list,"提交投票",async()=>{const value=[...list.querySelectorAll(":checked")].map(n=>n.value).join(",");if(!value)return toast("请先选择");await call("mark",{action:"vote",id:x.id,value});route(true)},"qOn")
+   if(!voted&&!end&&can&&!x.is_private&&Date.parse(x.born)<=Date.now())btn(list,"提交投票",async()=>{const value=[...list.querySelectorAll(":checked")].map(n=>n.value).join(",");if(!value)return toast("请先选择");await call("mark",{action:"vote",id:x.id,value});route(true)},"qOn")
  }
  // A pagination redraw can recreate a card while its toggle is in flight.
  const feedback=new WeakMap();
@@ -165,6 +170,7 @@ Light.ask=ctx=>{
  }
  function card(p,x,detail=false,parent,onMark){
   const box=div(p,"qCard"),h=div(box,"qHead"),id=x.id,mine=x.author&&x.author===user()?.id;
+  const limited=x.is_private||Date.parse(x.born)>Date.now();
   const by=x.ai?assistantName():x.nick||"已注销用户";
   const href=x.author&&!x.ai?(mine?"me":"user/"+x.author):null;
   const avatar=href?tag(nav(h,by[0],href,"qAva"),by+"的主页"):div(h,"qAva",by[0]);
@@ -182,7 +188,7 @@ Light.ask=ctx=>{
   else if(x.body)nav(box,x.body.slice(0,250),"post/"+id,"qSnippet");
   if(x.parent&&!parent)nav(box,"查看上文","post/"+x.parent,"qParent");
   if(x.photos?.length){const grid=div(box,"qPhotos");for(const path of x.photos){
-    const img=el(grid,"img");img.loading="lazy";img.alt="查看配图";img.tabIndex=0;img.setAttribute("role","button");img.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();img.click()}};img.src=api.storage.from("light-ask").getPublicUrl(path).data.publicUrl;img.onclick=()=>image(img.src)
+    const img=el(grid,"img");img.alt="查看配图";img.tabIndex=0;img.setAttribute("role","button");img.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();img.click()}};Light.askPhoto(img,path);img.onclick=()=>{if(img.src)image(img.src)}
   }}
   if(x.kind==="poll")poll(box,x);
   if(x.tags){const tags=div(box,"qTags");for(const tag of x.tags.split(/[\s,#，]+/).filter(Boolean).slice(0,8))nav(tags,"# "+tag,"search/"+encodeURIComponent(tag))}
@@ -206,6 +212,10 @@ Light.ask=ctx=>{
     };
     buttons.push(draw);draw()
   }
+  if(limited){
+    if(x.is_private)visual(el(bar,"span","qPrivateBadge","仅自己可见"),"lock");
+    if(mine&&!x.ai&&!x.parent)visual(btn(bar,"编辑",()=>compose("edit",x)),"edit");
+  }else{
   mark("like",()=>x.likes||"赞同","thumb","赞同");
   mark("down",()=>"","down","反对");
   const count=(x.kind==="question"?"回答":"评论")+(x.replies?" "+x.replies:"");
@@ -213,7 +223,8 @@ Light.ask=ctx=>{
   visual(comments,"chat");
   mark("save",active=>x.saves||(active?"已收藏":"收藏"),"bookmark","收藏");
   visual(btn(bar,"分享",()=>share(x)),"share");
-  if(can&&detail&&!x.locked){
+  }
+  if(can&&detail&&!x.locked&&!limited){
     const actions=div(box,"qTools qRespond");
     if(x.kind==="question"){
       btn(actions,"写回答",()=>compose("answer",x),"qPrimary");mark("watch",active=>active?"已关注":"关注问题","bell","关注问题",actions);
@@ -230,10 +241,25 @@ Light.ask=ctx=>{
     const d=pop("内容操作");
     if(x.parent)btn(d,"查看上文",()=>{close();post(x.parent)});
     btn(d,"导出 Markdown",()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([(x.title?"# "+x.title+"\n\n":"")+x.body],{type:"text/markdown"}));a.download="轻问-"+id+".md";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)});
-    if(!can)return;
+    if(!can||limited&&(!mine||x.parent))return;
     if(mine){
       if(!x.ai){
        btn(d,"修改内容",()=>compose("edit",x));
+       if(!x.parent)btn(d,x.is_private?"改为公开":"设为仅自己可见",()=>{
+         const next=!x.is_private, scheduled=Date.parse(x.born)>Date.now();
+         const confirm=pop(next?"设为仅自己可见？":scheduled?"改为定时公开？":"改为公开？");
+         div(confirm,"",next?"内容、配图和已有回复将从公开页面隐藏。已发送的聊天消息会保留。":(scheduled?"到达发布时间后，":"")+"所有人都能查看这条内容、配图及已有回复。");
+         const save=btn(confirm,next?"仅自己可见":"确认公开",async()=>{
+           if(save.disabled)return;
+           save.disabled=true;
+           try{
+             await call("visibility",{id,is_private:next,was_private:!!x.is_private});
+             if(!confirm.isConnected)return;
+             close();toast(next?"已设为仅自己可见":scheduled?"已设为定时公开":"已公开");
+             await route(true);
+           }finally{save.disabled=false}
+         },"solid");
+       });
        btn(d,"历史版本",async()=>{const hist=await call("history",{id});const z=pop("历史版本");if(!hist.length)div(z,"hint","暂无历史版本");for(const v of hist)btn(z,dt(v.at)+" · "+v.body.slice(0,30),()=>compose("edit",{...x,title:v.title},v.body))});
       }
       btn(d,"删除",()=>{const z=pop("删除内容");div(z,"","删除会同时移除下方回复，无法恢复。");btn(z,"确认删除",async()=>{await call("delete",{id});close();goto("ask")},"danger")},"danger")
@@ -272,7 +298,8 @@ Light.ask=ctx=>{
  };
 
  const composer=Light.composer({...ctx,call,ai,goto,eligible,types,nav,heading,takeSeed});
- const glyph={recommend:"compass",new:"clock",hot:"trend",following:"heart",unanswered:"help",
+ modes.private="仅自己可见";
+ const glyph={private:"lock",recommend:"compass",new:"clock",hot:"trend",following:"heart",unanswered:"help",
   question:"chat",article:"paper",moment:"face",poll:"poll",mine:"edit",save:"star",watch:"bell",view:"clock"};
  function topBar(path,arg,mode){
     const top=div(root,"qTop"),bar=div(top,"qBar");
@@ -303,7 +330,7 @@ Light.ask=ctx=>{
     }else btn(bar,"登录",()=>loginNow(),"qPrimary");
     if(editing){Light.badge();return search}
     const mobile=div(root,"qMobile");
-    const mine=["me","settings","favorites","drafts"].includes(path)||["mine","view","watch","save"].includes(mode);
+    const mine=["me","settings","favorites","drafts"].includes(path)||["mine","private","view","watch","save"].includes(mode);
     for(const [label,icon,h,on] of [["消息","chat","chat",false],["轻问","compass","ask",active&&!mine],
       ...(user()&&!user().is_anonymous?[["通知","bell","notifications",path==="notifications"]]:[]),
       ...(user()?[["我的","user","me",mine]]:[])]){
@@ -327,8 +354,8 @@ Light.ask=ctx=>{
    update();
  }
  function sidebars(left,side,mode,path,data){
-    for(const k of ["recommend","new","hot","following","unanswered","question","article","moment","poll","mine","save","watch","view"]){
-      if(!can&&["following","mine","save","watch","view"].includes(k))continue;
+    for(const k of ["recommend","new","hot","following","unanswered","question","article","moment","poll","mine","private","save","watch","view"]){
+      if(!can&&privateModes.includes(k))continue;
       if(k==="question"||k==="mine")div(left,"qOver",k==="mine"?"我的空间":"内容分类");
       const active=["ask","favorites"].includes(path)&&mode===k;
       const a=visual(nav(left,modes[k],"ask/"+k,active?"qOn":""),glyph[k]);
@@ -372,7 +399,7 @@ Light.ask=ctx=>{
    if(pages.size>50)pages.delete(pages.keys().next().value);
    return pages.get(key)
  }
- const privateModes=["following","mine","watch","save","view"];
+ const privateModes=["following","mine","private","watch","save","view"];
  async function route(keep=false){
    const rev=++version,hash=location.hash.slice(1)||"chat";
    const [path,arg,extra]=hash.split("/");
@@ -485,7 +512,8 @@ Light.ask=ctx=>{
          for(const heading of heads)btn(contents,heading.textContent,()=>heading.scrollIntoView({behavior:"smooth"}),"qRank");
          menu.after(contents)
        }
-       if(can&&!state.recorded){state.recorded=true;call("mark",{id:x.id,action:"view"}).catch(()=>{})}
+       if(can&&!state.recorded&&!x.is_private&&Date.parse(x.born)<=Date.now()){state.recorded=true;call("mark",{id:x.id,action:"view"}).catch(()=>{})}
+       if((x.is_private||Date.parse(x.born)>Date.now())&&!x.replies){restore();return}
        const controls=div(main,"qTabs replyTabs"),list=div(main,"replyList");
        const draw=()=>{
          list.replaceChildren();
@@ -516,7 +544,7 @@ Light.ask=ctx=>{
        const hits=await get(api.from("ch_posts").select("id,room,body,filename").eq("recalled",false).or("body.ilike."+JSON.stringify("*"+req.q+"*")+",filename.ilike."+JSON.stringify("*"+req.q+"*")).order("id",{ascending:false}).limit(8)).catch(()=>[]);
        if(!current())return;
        for(const r of rooms().filter(x=>title(x).includes(req.q)).slice(0,5))btn(find,title(r),()=>enter(r.id));
-       for(const v of hits)btn(find,(v.filename||v.body).slice(0,28),()=>go(v.room,v.id),"qRank");
+       for(const v of hits)btn(find,(v.filename||Light.shareLabel(v.body)).slice(0,28),()=>go(v.room,v.id),"qRank");
        if(find.children.length===1)find.remove()
       }
       if(mode==="save"&&user()){

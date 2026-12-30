@@ -80,7 +80,7 @@ Light.roomPages = ctx => {
       return;
     }
     active={id,owner:r.owner_id};
-    avatar(bar,r);
+    ctx.linkRoomFace(avatar(bar,r),r);
     roomTitle(el(bar,"strong","cut"),r);
     const shell=div(root,"rpShell");
     const menu=div(shell,"rpMenu");
@@ -149,7 +149,7 @@ Light.roomPages = ctx => {
     };
     const info=section(p);
     const head=div(info,"rpInfo");
-    avatar(head,r);
+    ctx.linkRoomFace(avatar(head,r),r);
     const name=div(head,"grow");
     roomTitle(el(name,"h2"),r);
     div(name,"hint",isTransfer(r)?"发送给自己 · 多设备同步":r.kind==="dm"?"私聊":r.kind==="hall"?"公共大厅":group(id).length+" 位群成员"+(r.expires?" · "+date(r.expires)+" 解散":""));
@@ -229,7 +229,7 @@ Light.roomPages = ctx => {
             const by=el(hit,"span","hint");
             if(x.sender===botId)botText(by,name=>name+" · "+date(x.sent));
             else by.textContent=(!x.sender&&x.guest_post?"游客":nick(x.sender))+" · "+date(x.sent);
-            const text=x[kind]||"", found=text.toLowerCase().indexOf(v.toLowerCase());
+            const text=Light.shareLabel(x[kind])||"", found=text.toLowerCase().indexOf(v.toLowerCase());
             const part=el(hit,"span","rpExcerpt");
             if(found<0){part.textContent=text;continue}
             part.append((found>44?"…":"")+text.slice(Math.max(0,found-44),found));
