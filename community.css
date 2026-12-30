@@ -113,7 +113,7 @@ body.dark{--primary:#356cd9;--soft-shadow:none}
 /* Profiles */
 #forum .homeGrid{max-width:1136px;grid-template-columns:minmax(0,1fr) 286px;gap:18px 22px}
 .homeHero{grid-column:1/-1;overflow:hidden}
-.homeCover{position:relative;height:clamp(135px,15vw,184px);background:#a4d5ff url("./skyline.svg") center 46%/cover no-repeat}
+.homeCover{position:relative;height:clamp(135px,15vw,184px);background:#a4d5ff var(--skyline,linear-gradient(#83bbf6,#ffeed7)) center 46%/cover no-repeat}
 .dark .homeCover{background-color:#5a78af;background-blend-mode:multiply}
 #forum .homeCover button{position:absolute;top:18px;background:#102e548f;border:1px solid #fff4;color:#fff;border-radius:20px;backdrop-filter:blur(10px);font-size:13px;padding:7px 13px;gap:5px}
 #forum .homeCover button:hover{background:#133e6ea1;color:white}
@@ -163,7 +163,7 @@ body.dark{--primary:#356cd9;--soft-shadow:none}
 #app .qPhone button{font-weight:550}
 #welcome{background:linear-gradient(180deg,var(--rail),var(--side))}
 #welcome>div{position:relative;gap:14px;border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 56px #14356514;padding:0 30px 29px}
-#welcome>div:before{content:"";display:block;margin:0 -30px 1px;height:116px;border-radius:19px 19px 0 0;background:url("./skyline.svg") 74% center/cover}
+#welcome>div:before{content:"";display:block;margin:0 -30px 1px;height:116px;border-radius:19px 19px 0 0;background:var(--skyline,linear-gradient(#83bbf6,#ffeed7)) 74% center/cover}
 #welcome .qEnter{position:absolute;top:145px;right:28px;font-size:14px}
 #welcome .hint{font-size:13px;line-height:1.7}
 @media(max-width:980px){
@@ -307,7 +307,7 @@ body.dark{--primary:#356cd9;--soft-shadow:none}
 :is(.homeHero,.homeMini)[data-theme=bloom]{--tint:#a23d73;--night:#ffa9d6}
 .dark :is(.homeHero,.homeMini){--ink:var(--night)}
 .homeArtwork{position:absolute;inset:0;isolation:isolate;overflow:hidden;pointer-events:none}
-.homeArtwork[data-scene=default]{background:#a4d5ff url("./skyline.svg") center 46%/cover no-repeat}
+.homeArtwork[data-scene=default]{background:#a4d5ff var(--skyline,linear-gradient(#83bbf6,#ffeed7)) center 46%/cover no-repeat}
 .homeArtwork[data-scene=lake]{background:linear-gradient(#63c9e9,#e4fff7 60%)}
 .homeArtwork[data-scene=sunset]{background:linear-gradient(#c695c3,#ffada3 24%,#ffca8d 55%,#f89d83)}
 .homeArtwork[data-scene=forest]{background:linear-gradient(#94c9bd,#e2f2c4 43%,#fff7c2)}
